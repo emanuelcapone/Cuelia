@@ -1,0 +1,65 @@
+name: CI
+on:
+  push:
+    branches: [main, 'feature/**', 'fix/**', 'chore/**']
+  pull_request:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: Quality checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+  container:
+    name: Container smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: cuelia:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start container and verify liveness, SPA and API
+        run: |
+          docker run -d --name cuelia-ci -p 127.0.0.1:3000:3000 cuelia:ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3000/health/live; then break; fi
+            sleep 1
+          done
+          curl --fail http://127.0.0.1:3000/health/live
+          curl --fail http://127.0.0.1:3000/display/stage | grep 'id="root"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/v1/missing)" = 404
+      - name: Container logs
+        if: failure()
+        run: docker logs cuelia-ci
+      - name: Stop container
+        if: always()
+        run: docker rm -f cuelia-ci || true

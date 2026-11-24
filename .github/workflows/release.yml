@@ -58,3 +58,25 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy Cuelia on Asus
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: cuelia-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Request Komodo deployment and verify the running release
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          DEPLOYMENT_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          KOMODO_CUELIA_WEBHOOK_SECRET: ${{ secrets.KOMODO_CUELIA_WEBHOOK_SECRET }}
+        run: node scripts/deploy-komodo.mjs

@@ -78,4 +78,4 @@ CUELIA_IMAGE=ghcr.io/chiesasiloe/cuelia:v0.1.0 docker compose pull app
 CUELIA_IMAGE=ghcr.io/chiesasiloe/cuelia:v0.1.0 docker compose up -d --no-build app
 ```
 
-Usare la versione desiderata al posto di v0.1.0. La pipeline non esegue deploy automatici e non pubblica il tag Docker latest.
+Usare la versione desiderata al posto di v0.1.0. La pipeline pubblica l'immagine e distribuisce automaticamente su Asus tramite Komodo; non pubblica il tag Docker latest. Vedere [deploy, tunnel e rollback](deploy-komodo.md).

@@ -8,7 +8,7 @@ export async function buildApp({ logger = true, webRoot = resolve('dist/web') } 
   const app = Fastify({ logger: logger ? { level: process.env.LOG_LEVEL ?? 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false });
   app.get('/health/live', async () => ({ status: 'ok' }));
   // Liveness only: database readiness will be added with the first persistent module.
-  app.get('/api/v1/info', async () => ({ name: 'Cuelia', stage: 'scaffold' }));
+  app.get('/api/v1/info', async () => ({ name: 'Cuelia', stage: 'scaffold', releaseTag: process.env.CUELIA_RELEASE ?? 'development', deploymentId: process.env.CUELIA_DEPLOYMENT ?? 'local' }));
   const io = new Server(app.server, { transports: ['websocket'], serveClient: false });
   // No live-state commands until authentication and authorization are implemented.
   io.on('connection', (socket) => socket.emit('server:ready', { protocolVersion: 1 }));

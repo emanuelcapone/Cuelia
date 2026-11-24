@@ -29,8 +29,11 @@ Lo scaffold parte senza database. Per configurazione, PostgreSQL, migrazioni e c
 
 ## Sviluppo e release
 
-Si lavora su `feature/*`, `fix/*` o `chore/*`, con PR verso `main`. La CI verifica lint, tipi, test, build e container. Il push di un tag versione (es. `v0.1.1`) su un commit integrato in `main` avvia build e pubblicazione su `ghcr.io/chiesasiloe/cuelia:<tag>`. Il deploy è separato.
+Si lavora su `feature/*`, `fix/*` o `chore/*`, con PR verso `main`. La CI verifica lint, tipi, test, build e container. Il push di un tag versione (es. `v0.1.1`) su un commit integrato in `main` avvia build e pubblicazione su `ghcr.io/chiesasiloe/cuelia:<tag>`. Dopo la pubblicazione, Komodo distribuisce su Asus e la pipeline verifica la versione online.
 
 - [Visione prodotto e requisiti](docs/visione-prodotto.md)
 - [Istruzioni per agenti e flusso di rilascio](AGENTS.md)
 - [Guida per lo sviluppo](docs/sviluppo.md)
+- [Deploy Komodo, tunnel e rollback](docs/deploy-komodo.md)
+
+Sito: https://cuelia.chiesasiloe.it

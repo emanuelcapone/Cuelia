@@ -60,7 +60,7 @@ I check sono `Quality checks` e `Container smoke test`. Le protezioni di branch 
 1. Scegliere una versione non ancora usata nel formato `vMAJOR.MINOR.PATCH` oppure `vMAJOR.MINOR.PATCH-rc.N`.
 2. Integrare le modifiche in `main`, verificare la CI e creare il tag sul commit da rilasciare. Controllare i tag remoti prima di procedere.
 3. Fare push del tag: `.github/workflows/release.yml` verifica formato e appartenenza del commit alla storia di `main`, ripete la CI e pubblica solo se tutti i controlli passano.
-4. Verificare che `Publish container` termini con successo e che i log confermino il push dell'immagine `ghcr.io/chiesasiloe/cuelia:<tag>` e del tag `sha-<SHA breve>`. Riportare versione, link al run ed esito.
+4. Verificare che `Publish container` completi anche il job `Deploy Cuelia on Asus`: dopo il push GHCR, il webhook dedicato attiva Komodo e il job attende tag e deploymentId del proprio run su /api/v1/info e il controllo /health/live. Riportare versione, link al run ed esito.
 5. Se fallisce, leggere i log e correggere su un nuovo branch. Non spostare o sovrascrivere tag di release già pubblicati; usare una nuova versione quando cambia il codice.
 
 ```sh
@@ -74,4 +74,7 @@ git push origin v0.1.1
 
 La versione dell'immagine deriva dal tag Git, non dal campo version di package.json.
 Il workflow usa `GITHUB_TOKEN` con `packages: write`; non aggiungere PAT o credenziali al repository.
-Non viene pubblicato il tag Docker `latest`; il deploy usa una versione esplicita e rimane un'operazione separata. La creazione di una GitHub Release è facoltativa: per la pipeline basta il push del tag.
+Non viene pubblicato il tag Docker `latest`; il deploy usa una versione esplicita e viene eseguito dal job successivo alla pubblicazione. La creazione di una GitHub Release è facoltativa: per la pipeline basta il push del tag.
+
+## Deploy su Asus
+Seguire [la guida Komodo](docs/deploy-komodo.md). Il webhook cuelia-release-deploy può aggiornare solo lo stack Cuelia; mantenere le credenziali amministrative fuori da GitHub e dal codice. Conservare variabili private e volumi. Il tunnel esistente inoltra cuelia.chiesasiloe.it a 127.0.0.1:8005. Mantenere allineati deploy/compose.komodo.yaml e deploy/komodo-action.js con le copie operative in Komodo.

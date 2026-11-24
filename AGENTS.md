@@ -32,3 +32,46 @@ Leggere [la visione prodotto](docs/visione-prodotto.md) prima di intervenire. Ri
 - Progettare l'interfaccia multilingua fin dall'MVP: stringhe in risorse di traduzione locali, fallback esplicito e lingua dell'interfaccia separata da quella dei contenuti.
 - Validare gli input e autorizzare i comandi sia REST sia realtime; non inserire segreti nel codice o nei log.
 - Eseguire i controlli pertinenti alle modifiche e documentarne l'esito; non dichiarare eseguiti test non disponibili.
+
+## Flusso di sviluppo
+1. Leggere questa guida, la visione prodotto e [la guida operativa](docs/sviluppo.md). Verificare lo stato del repository prima di modificare file.
+2. Partire da `main` aggiornato e lavorare su `feature/<nome>`; usare `fix/<nome>` o `chore/<nome>` per correzioni e manutenzione. Integrare tramite PR verso `main`.
+3. Limitare ogni PR a un risultato verificabile. Aggiungere traduzioni italiano/inglese, migrazioni e documentazione quando pertinenti; mantenere il lockfile aggiornato se cambiano le dipendenze.
+4. Eseguire i controlli pertinenti prima del push; per modifiche applicative usare i comandi sotto. Per sole modifiche documentali verificare link, percorsi e coerenza con script e workflow.
+5. Nella PR descrivere comportamento, requisito RF/RNF pertinente, verifiche e impatti operativi. Correggere i fallimenti della CI prima dell'integrazione.
+6. Dopo il merge verificare la CI di `main`. Un merge non pubblica immagini e non avvia deploy.
+
+Prerequisiti: Node.js 24 e npm. `npm ci` installa le versioni del lockfile; `npm run dev` avvia web e server. Per PostgreSQL locale seguire docs/sviluppo.md.
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install --with-deps chromium
+npm run test:e2e
+```
+
+La build precede gli E2E perché Playwright avvia il server di produzione con `npm start`.
+La CI (`.github/workflows/ci.yml`) parte su push a `main`, `feature/**`, `fix/**`, `chore/**` e su PR verso `main`; esegue anche build e smoke test Docker senza push al registry.
+I check sono `Quality checks` e `Container smoke test`. Le protezioni di branch sono configurazioni GitHub: non presumere che siano attive.
+
+## Flusso di rilascio
+1. Scegliere una versione non ancora usata nel formato `vMAJOR.MINOR.PATCH` oppure `vMAJOR.MINOR.PATCH-rc.N`.
+2. Integrare le modifiche in `main`, verificare la CI e creare il tag sul commit da rilasciare. Controllare i tag remoti prima di procedere.
+3. Fare push del tag: `.github/workflows/release.yml` verifica formato e appartenenza del commit alla storia di `main`, ripete la CI e pubblica solo se tutti i controlli passano.
+4. Verificare che `Publish container` termini con successo e che i log confermino il push dell'immagine `ghcr.io/chiesasiloe/cuelia:<tag>` e del tag `sha-<SHA breve>`. Riportare versione, link al run ed esito.
+5. Se fallisce, leggere i log e correggere su un nuovo branch. Non spostare o sovrascrivere tag di release già pubblicati; usare una nuova versione quando cambia il codice.
+
+```sh
+git switch main
+git pull --ff-only
+git fetch --tags
+# Esempio: usare v0.1.1 solo se non è già presente.
+git tag v0.1.1
+git push origin v0.1.1
+```
+
+La versione dell'immagine deriva dal tag Git, non dal campo version di package.json.
+Il workflow usa `GITHUB_TOKEN` con `packages: write`; non aggiungere PAT o credenziali al repository.
+Non viene pubblicato il tag Docker `latest`; il deploy usa una versione esplicita e rimane un'operazione separata. La creazione di una GitHub Release è facoltativa: per la pipeline basta il push del tag.

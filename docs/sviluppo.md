@@ -12,7 +12,7 @@ Il renderer riceve dati tramite props e resta separato dalla regia. Le API di do
 1. Partire da main aggiornato e creare `feature/<requisito>`.
 2. Implementare un requisito piccolo con criteri di accettazione dalla visione prodotto.
 3. Aggiungere stringhe in entrambe le lingue e contratti condivisi quando necessari.
-4. Eseguire i controlli del README, aprire PR e attendere revisione e CI.
+4. Eseguire i controlli di AGENTS.md, aprire PR e attendere revisione e CI.
 5. Integrare in main; la pubblicazione avviene solo al push di un tag versione.
 
 ## Primo percorso suggerito
@@ -52,3 +52,30 @@ Il supporto Window Management API rimane opzionale: mantenere URL display apribi
 - [GitHub: pubblicazione immagini](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
 - [Tailwind con Vite](https://tailwindcss.com/docs/installation/using-vite)
 - [Fastify server](https://fastify.dev/docs/latest/Reference/Server/)
+
+## Comandi e produzione
+
+I comandi di verifica e il flusso di rilascio sono in [AGENTS.md](../AGENTS.md).
+
+`npm run build` prepara frontend e server; `npm start` serve API, SPA e renderer su http://localhost:3000.
+Per generare e applicare le migrazioni usare `npm run db:generate` e `npm run db:migrate`, con DATABASE_URL nella .env o nell'ambiente. Lo schema dello scaffold è vuoto.
+
+Per avviare tutto in container:
+
+```sh
+cp .env.example .env
+# Impostare POSTGRES_PASSWORD nella .env.
+# Aggiornare anche DATABASE_URL con la stessa password per i processi Node locali.
+docker compose up --build -d
+```
+
+PostgreSQL e media usano volumi persistenti. Il binding dell'app è localhost; l'autenticazione è ancora da implementare. Il controllo /health/live verifica il processo, non la disponibilità del DB.
+
+Per usare un'immagine pubblicata, dopo autenticazione GHCR se il package è privato:
+
+```sh
+CUELIA_IMAGE=ghcr.io/chiesasiloe/cuelia:v0.1.0 docker compose pull app
+CUELIA_IMAGE=ghcr.io/chiesasiloe/cuelia:v0.1.0 docker compose up -d --no-build app
+```
+
+Usare la versione desiderata al posto di v0.1.0. La pipeline non esegue deploy automatici e non pubblica il tag Docker latest.

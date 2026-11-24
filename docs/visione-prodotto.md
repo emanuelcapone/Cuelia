@@ -1,6 +1,6 @@
 # Cuelia — Software Requirements Specification (SRS)
 
-**Versione:** 0.1 — Draft  
+**Versione:** 0.2 — Draft  
 **Data:** 24 novembre 2026  
 **Stato:** Proposta iniziale, da validare  
 **Prodotto di riferimento:** Quelea  
@@ -12,7 +12,7 @@
 
 ### 1.1 Visione
 
-Cuelia è una piattaforma web per preparare, organizzare, controllare e visualizzare contenuti multimediali durante culti, conferenze ed eventi dal vivo.
+Cuelia è una piattaforma web multilingua per preparare, organizzare, controllare e visualizzare contenuti multimediali durante culti, conferenze ed eventi dal vivo.
 
 L'applicazione deve consentire di sostituire le principali funzioni operative di Quelea attraverso un'interfaccia browser, senza richiedere un'applicazione desktop dedicata.
 
@@ -23,6 +23,7 @@ L'applicazione deve consentire di sostituire le principali funzioni operative di
 - Preparare scalette e contenuti prima dell'evento.
 - Consentire la regia da computer, tablet e altri dispositivi.
 - Garantire affidabilità durante eventi dal vivo.
+- Consentire l'utilizzo dell'interfaccia in più lingue, indipendentemente dalla lingua dei contenuti proiettati.
 - Supportare un motore di avanzamento automatico delle slide basato sul riconoscimento del cantato.
 - Consentire il funzionamento nella rete locale, anche senza Internet quando le risorse necessarie sono disponibili localmente.
 
@@ -57,13 +58,14 @@ L'applicazione deve consentire di sostituire le principali funzioni operative di
 13. Importazione iniziale della libreria.
 14. Persistenza e recupero dello stato operativo.
 15. Funzionamento locale indipendente da servizi cloud esterni per la regia manuale.
+16. Interfaccia multilingua e gestione di contenuti in lingue diverse.
 
 ### 2.2 In scope — Versioni successive
 
 - Video, PDF e presentazioni.
 - Overlay per OBS.
 - Annunci, timer e countdown.
-- Traduzioni e sottotitoli multilingua.
+- Traduzione automatica dei contenuti e sottotitoli multilingua.
 - Mobile Lyrics.
 - Registrazione audio.
 - Integrazioni con piattaforme esterne.
@@ -272,6 +274,21 @@ Il sistema dovrà prevedere un modulo opzionale in grado di:
 
 **Criterio di accettazione:** il modulo può essere disattivato senza interrompere la regia manuale o le uscite di proiezione.
 
+### RF-13 — Interfaccia multilingua
+
+**Priorità: P0**
+
+Il sistema deve:
+
+- Consentire la selezione della lingua dell'interfaccia per operatore e conservarne la preferenza.
+- Fornire nell'MVP almeno italiano e inglese per regia, amministrazione e controllo remoto.
+- Separare la lingua dell'interfaccia dalla lingua dei canti, delle traduzioni bibliche e degli altri contenuti.
+- Consentire a operatori con lingue dell'interfaccia diverse di controllare la stessa sessione.
+- Gestire contenuti Unicode senza alterarne testo e caratteri durante salvataggio, ricerca e proiezione.
+- Applicare una lingua di fallback esplicita alle traduzioni dell'interfaccia mancanti.
+
+**Criterio di accettazione:** due operatori utilizzano la stessa sessione con interfacce in italiano e inglese; il cambio della lingua dell'interfaccia non modifica i contenuti né lo stato Live. Entrambe le lingue sono disponibili senza Internet.
+
 ---
 
 ## 4. Requisiti non funzionali
@@ -342,6 +359,14 @@ I valori numerici seguenti sono **target progettuali proposti**, da validare con
 - Persistenza dei dati su storage configurabile.
 - Backup e ripristino dei contenuti e delle impostazioni.
 - Possibilità di esecuzione su un singolo host locale.
+
+### RNF-09 — Internazionalizzazione
+
+- Le stringhe dell'interfaccia devono essere esterne ai componenti e organizzate in risorse di traduzione estendibili.
+- Le traduzioni dell'interfaccia devono essere distribuite localmente, senza servizi cloud obbligatori.
+- Date, numeri e plurali devono rispettare la lingua selezionata.
+- I layout devono tollerare la diversa lunghezza dei testi tradotti.
+- La localizzazione dell'interfaccia non implica la traduzione automatica dei contenuti, prevista nelle versioni successive.
 
 ---
 
@@ -417,6 +442,7 @@ L'MVP può considerarsi funzionalmente completo quando:
 8. Il sistema può completare una sessione manuale in rete locale senza Internet.
 9. I contenuti e la configurazione sopravvivono a un riavvio.
 10. Sono superati i test essenziali di navigazione, sincronizzazione e recupero dello stato.
+11. La regia è utilizzabile in italiano e inglese anche offline, senza cambiare la lingua dei contenuti proiettati.
 
 ---
 
@@ -432,4 +458,4 @@ L'MVP può considerarsi funzionalmente completo quando:
 - Collocazione dell'automazione AI nella roadmap.
 - Strategia di sincronizzazione dei contenuti tra più installazioni.
 
-**Fine documento — Versione 0.1**
+**Fine documento — Versione 0.2**

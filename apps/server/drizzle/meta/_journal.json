@@ -36,6 +36,13 @@
       "when": 1795616067058,
       "tag": "0004_themes_bible_media",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795640532779,
+      "tag": "0005_live_state_persistence",
+      "breakpoints": true
     }
   ]
 }

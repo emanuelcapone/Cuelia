@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { io as createClient, type Socket } from 'socket.io-client';
 import {
@@ -2468,5 +2470,30 @@ describe('Remote control, Live state persistence & Workspace backup (RF-09, RF-1
     expect(themesB.json().themes.some((th: { name: string }) => th.name === 'Tema Backup')).toBe(
       true,
     );
+  });
+
+  it('keeps Drizzle _journal.json and all SQL migration files complete and loadable for production startup', () => {
+    const migrations = readMigrationFiles({ migrationsFolder: resolve('apps/server/drizzle') });
+    expect(migrations.length).toBeGreaterThanOrEqual(6);
+
+    const combinedSql = migrations.flatMap((m) => m.sql).join('\n');
+    for (const tableName of [
+      'account',
+      'session',
+      'user',
+      'verification',
+      'workspace',
+      'share_group',
+      'share_group_member',
+      'song',
+      'schedule',
+      'theme',
+      'bible_translation',
+      'media_asset',
+      'live_state',
+    ]) {
+      expect(combinedSql).toContain(`CREATE TABLE "${tableName}"`);
+    }
+    expect(combinedSql).toContain('ALTER TABLE "user" ADD COLUMN "username" text');
   });
 });

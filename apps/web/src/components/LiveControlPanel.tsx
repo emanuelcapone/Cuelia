@@ -125,7 +125,7 @@ export function LiveControlPanel({
   const [liveState, setLiveState] = useState<LiveStateSnapshot | null>(null);
   const [displays, setDisplays] = useState<ConnectedDisplay[]>([]);
   const [stageMessageInput, setStageMessageInput] = useState('');
-  const [copiedUrlKind, setCopiedUrlKind] = useState<'main' | 'stage' | null>(null);
+  const [copiedUrlKind, setCopiedUrlKind] = useState<'main' | 'stage' | 'remote' | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   // Configurable keyboard shortcuts (RF-04).
@@ -251,7 +251,9 @@ export function LiveControlPanel({
         { ...command, workspaceId } satisfies LiveCommandPayload,
         (ack: LiveCommandAck) => {
           if (!ack?.ok) {
-            setErrorText(t.genericError);
+            setErrorText(
+              ack?.error === 'REMOTE_CONTROL_DISABLED' ? t.remoteDisabledNotice : t.genericError,
+            );
             return;
           }
           if (ack.state) setLiveState(ack.state);
@@ -259,7 +261,7 @@ export function LiveControlPanel({
         },
       );
     },
-    [canControlLive, socket, workspaceId, t.genericError],
+    [canControlLive, socket, workspaceId, t.genericError, t.remoteDisabledNotice],
   );
 
   const handleGoLive = useCallback(() => {
@@ -357,9 +359,16 @@ export function LiveControlPanel({
 
   const mainDisplayPath = `/display/main?workspace=${encodeURIComponent(workspaceId)}`;
   const stageDisplayPath = `/display/stage?workspace=${encodeURIComponent(workspaceId)}`;
+  const remoteControlPath = `/remote?workspace=${encodeURIComponent(workspaceId)}`;
 
-  async function copyDisplayUrl(kind: 'main' | 'stage') {
-    const fullUrl = `${window.location.origin}${kind === 'main' ? mainDisplayPath : stageDisplayPath}`;
+  async function copyDisplayUrl(kind: 'main' | 'stage' | 'remote') {
+    const path =
+      kind === 'main'
+        ? mainDisplayPath
+        : kind === 'stage'
+          ? stageDisplayPath
+          : remoteControlPath;
+    const fullUrl = `${window.location.origin}${path}`;
     try {
       await navigator.clipboard.writeText(fullUrl);
       setCopiedUrlKind(kind);
@@ -1011,6 +1020,19 @@ export function LiveControlPanel({
                   className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
                   {copiedUrlKind === 'stage' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.stage})`}
+                </button>
+                <a
+                  href={remoteControlPath}
+                  className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {t.remoteOpenLink}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void copyDisplayUrl('remote')}
+                  className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {copiedUrlKind === 'remote' ? t.remoteCopiedUrl : t.remoteCopyUrl}
                 </button>
               </div>
             </div>

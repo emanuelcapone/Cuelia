@@ -177,6 +177,14 @@ export class LiveHub {
   private readonly states = new Map<string, LiveStateSnapshot>();
   private readonly displaysBySocket = new Map<string, DisplayRecord>();
 
+  hydrateStates(snapshots: LiveStateSnapshot[]): void {
+    for (const snap of snapshots) {
+      if (snap && typeof snap.workspaceId === 'string' && snap.workspaceId.trim().length > 0) {
+        this.states.set(snap.workspaceId, snap);
+      }
+    }
+  }
+
   getState(workspaceId: string, defaultLogoTitle = 'Cuelia'): LiveStateSnapshot {
     const existing = this.states.get(workspaceId);
     if (existing) return existing;

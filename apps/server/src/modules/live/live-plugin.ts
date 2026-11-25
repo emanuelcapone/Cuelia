@@ -12,6 +12,7 @@ import type { AuthService } from '../auth/auth-service.js';
 import { createAuthGuards } from '../auth/auth-plugin.js';
 import type { ThemeRepository } from '../themes/theme-repository.js';
 import type { LiveHub } from './live-hub.js';
+import type { LiveStateRepository } from './live-state-repository.js';
 
 export async function registerLivePlugin(
   app: FastifyInstance,
@@ -43,6 +44,7 @@ export function attachLiveSocketHandlers(
   authService: AuthService,
   liveHub: LiveHub,
   themeRepo?: ThemeRepository,
+  liveStateRepo?: LiveStateRepository,
 ) {
   io.use(async (socket, next) => {
     const handshakeHeaders = new Headers();
@@ -216,6 +218,10 @@ export function attachLiveSocketHandlers(
         }
 
         const ws = await authService.userRepo.findWorkspaceById(targetWs);
+        if (session.user.role === 'remote' && ws && !ws.allowRemoteControl) {
+          ack?.({ ok: false, error: 'REMOTE_CONTROL_DISABLED', role: session.user.role });
+          return;
+        }
 
         // Resolve theme securely within the target workspace for go_live and set_theme.
         let resolvedTheme = undefined;
@@ -282,6 +288,13 @@ export function attachLiveSocketHandlers(
             displays: result.displays,
           });
         } else {
+          if (liveStateRepo) {
+            try {
+              await liveStateRepo.save(result.state);
+            } catch {
+              // Keep realtime broadcast uninterrupted even if persistence transiently fails.
+            }
+          }
           io.to(`workspace:${targetWs}:directors`).emit('live:state', result.state);
           io.to(`workspace:${targetWs}:displays`).emit('live:state', result.state);
         }

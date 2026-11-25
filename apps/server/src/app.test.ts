@@ -5,6 +5,11 @@ import {
   generateSongSlides,
 } from '../../../packages/contracts/src/index.js';
 import { buildApp } from './app.js';
+import { createAuthService, type AuthService } from './modules/auth/auth-service.js';
+import {
+  MemoryLiveStateRepository,
+  type LiveStateRepository,
+} from './modules/live/live-state-repository.js';
 
 const apps: Awaited<ReturnType<typeof buildApp>>[] = [];
 const sockets: Socket[] = [];
@@ -17,11 +22,15 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
-async function createTestApp() {
+async function createTestApp(
+  extra: { authService?: AuthService; liveStateRepo?: LiveStateRepository } = {},
+) {
   const app = await buildApp({
     logger: false,
     databaseUrl: '',
     authSecret: 'test-secret-with-at-least-32-characters-0001',
+    authService: extra.authService,
+    liveStateRepo: extra.liveStateRepo,
   });
   apps.push(app);
   return app;
@@ -44,7 +53,7 @@ describe('Cuelia server scaffold & info', () => {
     const app = await createTestApp();
     expect((await app.inject('/api/v1/info')).json()).toMatchObject({
       name: 'Cuelia',
-      stage: 'media',
+      stage: 'mvp',
       releaseTag: 'v0.1.1',
       deploymentId: '12345-1',
     });
@@ -2035,5 +2044,429 @@ describe('Themes, Offline Bible & Media Library (RF-06, RF-07, RF-08)', () => {
         })
       ).statusCode,
     ).toBe(404);
+  });
+});
+
+describe('Remote control, Live state persistence & Workspace backup (RF-09, RF-10, RNF-08)', () => {
+  it('persists live projection state across server restarts and resyncs reconnecting displays (RF-10)', async () => {
+    const sharedAuthService = createAuthService({
+      secret: 'test-secret-with-at-least-32-characters-0001',
+    });
+    const sharedLiveStateRepo = new MemoryLiveStateRepository();
+
+    const app1 = await createTestApp({
+      authService: sharedAuthService,
+      liveStateRepo: sharedLiveStateRepo,
+    });
+    const address1 = await app1.listen({ host: '127.0.0.1', port: 0 });
+
+    const adminRes = await app1.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Persist',
+        username: 'admin.persist',
+        password: 'password-persist-123',
+        workspaceName: 'Sala Persistente',
+      },
+    });
+    const admin = adminRes.json() as { user: { workspaceId: string }; token: string };
+
+    const director1 = createClient(address1, {
+      transports: ['websocket'],
+      auth: { clientType: 'director', token: admin.token },
+      reconnection: false,
+    });
+    sockets.push(director1);
+    await new Promise((res) => director1.once('server:ready', res));
+
+    await new Promise((res) => {
+      director1.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'go_live',
+          scheduleId: 'sch_persist',
+          scheduleTitle: 'Culto Sera',
+          slideIndex: 0,
+          item: {
+            id: 'item_persist_1',
+            kind: 'custom_text',
+            title: 'Salmo di chiusura',
+            subtitle: 'Salmo 23',
+            notes: '',
+            songId: null,
+            songSnapshot: null,
+            customBody: 'Prima slide\n---\nSeconda slide persistita',
+            layout: DEFAULT_SLIDE_LAYOUT,
+          },
+        },
+        res,
+      );
+    });
+    await new Promise((res) => {
+      director1.emit('live:command', { workspaceId: admin.user.workspaceId, action: 'next' }, res);
+    });
+    await new Promise((res) => {
+      director1.emit(
+        'live:command',
+        { workspaceId: admin.user.workspaceId, action: 'set_mode', outputMode: 'logo' },
+        res,
+      );
+    });
+    await new Promise((res) => {
+      director1.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'set_stage_message',
+          stageMessage: 'Ultima strofa lenta',
+        },
+        res,
+      );
+    });
+
+    director1.disconnect();
+    await app1.close();
+    const idx = apps.indexOf(app1);
+    if (idx !== -1) apps.splice(idx, 1);
+
+    // Simulate server restart hydrating from the same persisted LiveStateRepository.
+    const app2 = await createTestApp({
+      authService: sharedAuthService,
+      liveStateRepo: sharedLiveStateRepo,
+    });
+    const address2 = await app2.listen({ host: '127.0.0.1', port: 0 });
+
+    const reconnectingDisplay = createClient(address2, {
+      transports: ['websocket'],
+      auth: {
+        clientType: 'display',
+        workspaceId: admin.user.workspaceId,
+        profile: 'main',
+        displayId: 'dsp_after_restart',
+      },
+      reconnection: false,
+    });
+    sockets.push(reconnectingDisplay);
+
+    const hydratedState = await new Promise<{
+      workspaceId: string;
+      itemTitle: string;
+      slideIndex: number;
+      outputMode: string;
+      stageMessage: string;
+      slides: Array<{ text: string }>;
+    }>((res) => {
+      reconnectingDisplay.once('live:state', res);
+    });
+
+    expect(hydratedState).toMatchObject({
+      workspaceId: admin.user.workspaceId,
+      itemTitle: 'Salmo di chiusura',
+      slideIndex: 1,
+      outputMode: 'logo',
+      stageMessage: 'Ultima strofa lenta',
+    });
+    expect(hydratedState.slides[1]?.text).toBe('Seconda slide persistita');
+  });
+
+  it('enforces workspace allowRemoteControl flag for remote-role operators while keeping admin control active (RF-09)', async () => {
+    const app = await createTestApp();
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+
+    const adminRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Remote Guard',
+        username: 'admin.remote.guard',
+        password: 'password-guard-123',
+        workspaceName: 'Spazio Remote',
+      },
+    });
+    const admin = adminRes.json() as { user: { workspaceId: string }; token: string };
+    const adminHeaders = { authorization: `Bearer ${admin.token}` };
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/users',
+      headers: adminHeaders,
+      payload: {
+        name: 'Telecomando Sala',
+        username: 'telecomando.sala',
+        password: 'password-remote-123',
+        role: 'remote',
+      },
+    });
+    const remoteLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/sign-in',
+      payload: { identifier: 'telecomando.sala', password: 'password-remote-123' },
+    });
+    const remoteToken = remoteLogin.json().token as string;
+
+    const adminSocket = createClient(address, {
+      transports: ['websocket'],
+      auth: { clientType: 'director', token: admin.token },
+      reconnection: false,
+    });
+    const remoteSocket = createClient(address, {
+      transports: ['websocket'],
+      auth: { clientType: 'director', token: remoteToken },
+      reconnection: false,
+    });
+    sockets.push(adminSocket, remoteSocket);
+    await Promise.all([
+      new Promise((res) => adminSocket.once('server:ready', res)),
+      new Promise((res) => remoteSocket.once('server:ready', res)),
+    ]);
+
+    await new Promise((res) => {
+      adminSocket.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'go_live',
+          item: {
+            id: 'item_remote_1',
+            kind: 'custom_text',
+            title: 'Canto Remote',
+            subtitle: '',
+            notes: '',
+            songId: null,
+            songSnapshot: null,
+            customBody: 'S1\n---\nS2\n---\nS3',
+            layout: DEFAULT_SLIDE_LAYOUT,
+          },
+        },
+        res,
+      );
+    });
+
+    const allowedAck = await new Promise<{ ok: boolean; state?: { slideIndex: number } }>((res) => {
+      remoteSocket.emit(
+        'live:command',
+        { workspaceId: admin.user.workspaceId, action: 'next' },
+        res,
+      );
+    });
+    expect(allowedAck.ok).toBe(true);
+    expect(allowedAck.state?.slideIndex).toBe(1);
+
+    const disableRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/workspaces/${admin.user.workspaceId}/config`,
+      headers: adminHeaders,
+      payload: { allowRemoteControl: false },
+    });
+    expect(disableRes.statusCode).toBe(200);
+
+    const blockedAck = await new Promise<{ ok: boolean; error?: string }>((res) => {
+      remoteSocket.emit(
+        'live:command',
+        { workspaceId: admin.user.workspaceId, action: 'next' },
+        res,
+      );
+    });
+    expect(blockedAck.ok).toBe(false);
+    expect(blockedAck.error).toBe('REMOTE_CONTROL_DISABLED');
+
+    const adminAck = await new Promise<{ ok: boolean; state?: { slideIndex: number } }>((res) => {
+      adminSocket.emit(
+        'live:command',
+        { workspaceId: admin.user.workspaceId, action: 'next' },
+        res,
+      );
+    });
+    expect(adminAck.ok).toBe(true);
+    expect(adminAck.state?.slideIndex).toBe(2);
+  });
+
+  it('exports and restores workspace JSON backups without leaking credentials and enforces admin RBAC + isolation (RNF-08)', async () => {
+    const app = await createTestApp();
+
+    const adminARes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Backup A',
+        username: 'admin.backup.a',
+        password: 'password-backup-123',
+        workspaceName: 'Spazio Backup A',
+      },
+    });
+    const adminA = adminARes.json() as { user: { workspaceId: string }; token: string };
+    const headersA = { authorization: `Bearer ${adminA.token}` };
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/users',
+      headers: headersA,
+      payload: {
+        name: 'Operatore Backup',
+        username: 'op.backup',
+        password: 'password-op-123',
+        role: 'operator',
+      },
+    });
+    const opLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/sign-in',
+      payload: { identifier: 'op.backup', password: 'password-op-123' },
+    });
+    const opHeaders = { authorization: `Bearer ${opLogin.json().token}` };
+
+    const adminBRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register-admin',
+      payload: {
+        name: 'Admin Backup B',
+        username: 'admin.backup.b',
+        password: 'password-backup-456',
+        workspaceName: 'Spazio Backup B',
+      },
+    });
+    const adminB = adminBRes.json() as { user: { workspaceId: string }; token: string };
+    const headersB = { authorization: `Bearer ${adminB.token}` };
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/songs',
+      headers: headersA,
+      payload: {
+        title: 'Canto di Backup',
+        author: 'Siloe',
+        tags: ['Lode'],
+        sections: [{ id: 'v1', type: 'verse', label: 'Strofa 1', lyrics: 'Testo salvato nel backup' }],
+      },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/schedules',
+      headers: headersA,
+      payload: {
+        title: 'Scaletta di Backup',
+        serviceDate: '2026-12-06',
+        items: [
+          {
+            id: 'it_bk_1',
+            kind: 'custom_text',
+            title: 'Benvenuto',
+            subtitle: '',
+            notes: '',
+            songId: null,
+            songSnapshot: null,
+            customBody: 'Buona domenica',
+            layout: DEFAULT_SLIDE_LAYOUT,
+          },
+        ],
+      },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/themes',
+      headers: headersA,
+      payload: {
+        name: 'Tema Backup',
+        isDefault: true,
+        mainStyle: {
+          backgroundType: 'solid',
+          backgroundColor: '#111827',
+          textColor: '#f8fafc',
+        },
+      },
+    });
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/workspaces/${adminA.user.workspaceId}/config`,
+      headers: headersA,
+      payload: { sessionNote: 'Nota salvata nel backup', allowRemoteControl: false },
+    });
+
+    // Non-admin and cross-workspace requests are forbidden (403).
+    expect(
+      (
+        await app.inject({
+          url: `/api/v1/workspaces/${adminA.user.workspaceId}/backup`,
+          headers: opHeaders,
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          url: `/api/v1/workspaces/${adminA.user.workspaceId}/backup`,
+          headers: headersB,
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // Export backup from Workspace A.
+    const exportRes = await app.inject({
+      url: `/api/v1/workspaces/${adminA.user.workspaceId}/backup`,
+      headers: headersA,
+    });
+    expect(exportRes.statusCode).toBe(200);
+    const rawJson = exportRes.body;
+    expect(rawJson).not.toContain('password-backup-123');
+    expect(rawJson).not.toContain(adminA.token);
+
+    const { backup } = exportRes.json() as {
+      backup: {
+        format: string;
+        version: number;
+        songs: Array<{ title: string }>;
+        schedules: Array<{ title: string }>;
+        themes: Array<{ name: string }>;
+        workspace: { sessionNote: string; allowRemoteControl: boolean };
+      };
+    };
+    expect(backup.format).toBe('cuelia-workspace-backup');
+    expect(backup.version).toBe(1);
+    expect(backup.songs).toHaveLength(1);
+    expect(backup.schedules).toHaveLength(1);
+    expect(backup.themes).toHaveLength(1);
+    expect(backup.workspace.sessionNote).toBe('Nota salvata nel backup');
+    expect(backup.workspace.allowRemoteControl).toBe(false);
+
+    // Malformed backup payload is rejected with 400 INVALID_BACKUP.
+    const badRestore = await app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${adminB.user.workspaceId}/backup/restore`,
+      headers: headersB,
+      payload: { format: 'wrong-format' },
+    });
+    expect(badRestore.statusCode).toBe(400);
+    expect(badRestore.json().error).toBe('INVALID_BACKUP');
+
+    // Restore Workspace A's backup cleanly into Workspace B.
+    const restoreRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${adminB.user.workspaceId}/backup/restore`,
+      headers: headersB,
+      payload: backup,
+    });
+    expect(restoreRes.statusCode).toBe(200);
+    expect(restoreRes.json().result).toEqual({
+      restoredSongs: 1,
+      restoredSchedules: 1,
+      restoredThemes: 1,
+      updatedSettings: true,
+    });
+
+    // Verify restored data is available in Workspace B.
+    const songsB = await app.inject({ url: '/api/v1/songs', headers: headersB });
+    expect(songsB.json().songs.some((s: { title: string }) => s.title === 'Canto di Backup')).toBe(
+      true,
+    );
+    const schedulesB = await app.inject({ url: '/api/v1/schedules', headers: headersB });
+    expect(
+      schedulesB.json().schedules.some((s: { title: string }) => s.title === 'Scaletta di Backup'),
+    ).toBe(true);
+    const themesB = await app.inject({ url: '/api/v1/themes', headers: headersB });
+    expect(themesB.json().themes.some((th: { name: string }) => th.name === 'Tema Backup')).toBe(
+      true,
+    );
   });
 });

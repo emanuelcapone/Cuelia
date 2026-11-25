@@ -11,10 +11,12 @@ import { AuthEntryCard, BootstrapForm } from './components/AuthForms';
 import { BiblePanel } from './components/BiblePanel';
 import { LiveControlPanel } from './components/LiveControlPanel';
 import { MediaPanel } from './components/MediaPanel';
+import { RemoteControlPanel } from './components/RemoteControlPanel';
 import { SchedulesPanel } from './components/SchedulesPanel';
 import { SongLibraryPanel } from './components/SongLibraryPanel';
 import { ThemesPanel } from './components/ThemesPanel';
 import { UserManagementPanel } from './components/UserManagementPanel';
+import { WorkspaceBackupPanel } from './components/WorkspaceBackupPanel';
 import { WorkspaceSharingPanel } from './components/WorkspaceSharingPanel';
 import { messages, resolveLocale } from './i18n';
 import {
@@ -27,7 +29,15 @@ import {
 } from './lib/auth-api';
 import { DisplayPage } from './renderer/DisplayPage';
 
-type WorkspaceSectionTab = 'live' | 'songs' | 'schedules' | 'bible' | 'media' | 'themes' | 'admin';
+type WorkspaceSectionTab =
+  | 'live'
+  | 'remote'
+  | 'songs'
+  | 'schedules'
+  | 'bible'
+  | 'media'
+  | 'themes'
+  | 'admin';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => resolveLocale(localStorage.getItem('locale')));
@@ -53,6 +63,9 @@ export function App() {
   }, [dark]);
 
   const isDisplayRoute = location.pathname.startsWith('/display/');
+  const isRemoteRoute =
+    location.pathname === '/remote' || location.pathname.startsWith('/remote/');
+  const requestedWorkspaceFromQuery = new URLSearchParams(location.search).get('workspace');
 
   const refreshWorkspaces = useCallback(async (fallbackWorkspaceId?: string) => {
     try {
@@ -85,8 +98,13 @@ export function App() {
         setSession(currentSession);
         if (currentSession) {
           setLocale(currentSession.user.locale);
-          setSelectedWorkspaceId(currentSession.user.workspaceId);
-          void refreshWorkspaces(currentSession.user.workspaceId);
+          const preferredWorkspace =
+            requestedWorkspaceFromQuery || currentSession.user.workspaceId;
+          setSelectedWorkspaceId(preferredWorkspace);
+          if (currentSession.user.role === 'remote') {
+            setActiveTab('remote');
+          }
+          void refreshWorkspaces(preferredWorkspace);
         }
       } catch {
         if (!active) return;
@@ -100,7 +118,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [isDisplayRoute, refreshWorkspaces]);
+  }, [isDisplayRoute, refreshWorkspaces, requestedWorkspaceFromQuery]);
 
   useEffect(() => {
     if (isDisplayRoute || !session) {
@@ -142,9 +160,10 @@ export function App() {
     setNeedsBootstrap(false);
     setSession(nextSession);
     setLocale(nextSession.user.locale);
-    setSelectedWorkspaceId(nextSession.user.workspaceId);
-    setActiveTab(nextSession.user.role === 'remote' ? 'live' : 'songs');
-    void refreshWorkspaces(nextSession.user.workspaceId);
+    const preferredWorkspace = requestedWorkspaceFromQuery || nextSession.user.workspaceId;
+    setSelectedWorkspaceId(preferredWorkspace);
+    setActiveTab(nextSession.user.role === 'remote' ? 'remote' : 'songs');
+    void refreshWorkspaces(preferredWorkspace);
   }
 
   async function handleSignOut() {
@@ -182,6 +201,84 @@ export function App() {
           memberCount: 1,
         }
       : null);
+
+  if (isRemoteRoute) {
+    return (
+      <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold tracking-tight">{t.title}</h1>
+            <p className="text-xs text-slate-600 dark:text-slate-400">{t.remoteHeading}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {session && workspaces.length > 1 && (
+              <select
+                aria-label={t.activeWorkspaceLabel}
+                value={selectedWorkspaceId}
+                onChange={(e) => setSelectedWorkspaceId(e.target.value)}
+                className="min-h-[40px] rounded-md border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+              >
+                {workspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              aria-label={t.language}
+              value={locale}
+              onChange={(e) => void handleLocaleChange(resolveLocale(e.target.value))}
+              className="min-h-[40px] rounded-md border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+            >
+              <option value="it">IT</option>
+              <option value="en">EN</option>
+            </select>
+            <a
+              href="/"
+              className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              {t.remoteBackToStudio}
+            </a>
+            {session && (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="min-h-[40px] whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                {t.signOut}
+              </button>
+            )}
+          </div>
+        </header>
+
+        {loading ? (
+          <p className="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-800">
+            {t.loading}
+          </p>
+        ) : !session ? (
+          <div className="mx-auto max-w-xl">
+            {needsBootstrap ? (
+              <BootstrapForm t={t} locale={locale} onAuthenticated={handleAuthenticated} />
+            ) : (
+              <AuthEntryCard t={t} locale={locale} onAuthenticated={handleAuthenticated} />
+            )}
+          </div>
+        ) : activeWorkspace ? (
+          <RemoteControlPanel
+            t={t}
+            workspaceId={activeWorkspace.id}
+            workspaceName={activeWorkspace.name}
+            allowRemoteControl={activeWorkspace.allowRemoteControl}
+            userRole={session.user.role}
+            canControlLive={canControlLive}
+            socket={directorSocket}
+          />
+        ) : null}
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-6">
@@ -260,6 +357,19 @@ export function App() {
                 }`}
               >
                 {t.navLive}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'remote'}
+                onClick={() => setActiveTab('remote')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'remote'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navRemote}
               </button>
               <button
                 type="button"
@@ -386,6 +496,16 @@ export function App() {
               canControlLive={canControlLive}
               socket={directorSocket}
             />
+          ) : activeTab === 'remote' && activeWorkspace ? (
+            <RemoteControlPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              workspaceName={activeWorkspace.name}
+              allowRemoteControl={activeWorkspace.allowRemoteControl}
+              userRole={session.user.role}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
           ) : activeTab === 'songs' && activeWorkspace ? (
             <SongLibraryPanel
               t={t}
@@ -467,6 +587,13 @@ export function App() {
                     onWorkspacesChanged={handleWorkspacesChanged}
                   />
 
+                  <WorkspaceBackupPanel
+                    t={t}
+                    workspaceId={activeWorkspace.id}
+                    workspaceName={activeWorkspace.name}
+                    onRestored={() => void refreshWorkspaces(activeWorkspace.id)}
+                  />
+
                   <UserManagementPanel
                     t={t}
                     currentUserId={session.user.id}
@@ -487,6 +614,15 @@ export function App() {
         </span>
         <nav className="flex flex-wrap gap-4 text-sm text-slate-700 dark:text-slate-200">
           <a href="/">{t.director}</a>
+          <a
+            href={
+              activeWorkspace
+                ? `/remote?workspace=${encodeURIComponent(activeWorkspace.id)}`
+                : '/remote'
+            }
+          >
+            {t.navRemote}
+          </a>
           <a
             href={
               activeWorkspace

@@ -658,3 +658,28 @@ export interface MediaStorage {
   write(key: string, data: Uint8Array): Promise<void>;
   remove?(key: string): Promise<void>;
 }
+
+/* ── RNF-08: Workspace backup & restore (songs, schedules, themes, settings) ─ */
+
+export interface WorkspaceBackupBundle {
+  format: 'cuelia-workspace-backup';
+  version: 1;
+  exportedAt: string;
+  workspace: {
+    name: string;
+    defaultTheme: 'dark' | 'light';
+    allowRemoteControl: boolean;
+    stageViewEnabled: boolean;
+    sessionNote: string;
+  };
+  songs: SongInput[];
+  schedules: ScheduleInput[];
+  themes: PresentationThemeInput[];
+}
+
+export interface WorkspaceBackupRestoreResult {
+  restoredSongs: number;
+  restoredSchedules: number;
+  restoredThemes: number;
+  updatedSettings: boolean;
+}

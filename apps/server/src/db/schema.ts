@@ -10,6 +10,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   ImageFitMode,
+  LiveStateSnapshot,
   ScheduleItem,
   SongSection,
   ThemeOutputStyle,
@@ -255,6 +256,14 @@ export const mediaAsset = pgTable(
   },
   (table) => [index('media_asset_workspace_id_idx').on(table.workspaceId)],
 );
+
+export const liveState = pgTable('live_state', {
+  workspaceId: text('workspace_id')
+    .primaryKey()
+    .references(() => workspace.id, { onDelete: 'cascade' }),
+  snapshot: jsonb('snapshot').$type<LiveStateSnapshot>().notNull(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
 
 export const authSchema = {
   user,

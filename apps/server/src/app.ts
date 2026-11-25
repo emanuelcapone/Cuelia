@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Server } from 'socket.io';
 import { createDatabase } from './db/client.js';
-import { createAuthService } from './modules/auth/auth-service.js';
+import { createAuthService, type AuthService } from './modules/auth/auth-service.js';
 import { registerAuthPlugin } from './modules/auth/auth-plugin.js';
 import { createSongRepository } from './modules/songs/song-repository.js';
 import { registerSongsPlugin } from './modules/songs/songs-plugin.js';
@@ -18,7 +18,12 @@ import { registerThemesPlugin } from './modules/themes/themes-plugin.js';
 import { createBibleRepository } from './modules/bible/bible-repository.js';
 import { registerBiblePlugin } from './modules/bible/bible-plugin.js';
 import { LiveHub } from './modules/live/live-hub.js';
+import {
+  createLiveStateRepository,
+  type LiveStateRepository,
+} from './modules/live/live-state-repository.js';
 import { attachLiveSocketHandlers, registerLivePlugin } from './modules/live/live-plugin.js';
+import { registerBackupPlugin } from './modules/backup/backup-plugin.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
@@ -28,6 +33,8 @@ export interface BuildAppOptions {
   authBaseUrl?: string;
   mediaDir?: string;
   autoMigrate?: boolean;
+  authService?: AuthService;
+  liveStateRepo?: LiveStateRepository;
 }
 
 export async function buildApp({
@@ -38,6 +45,8 @@ export async function buildApp({
   authBaseUrl = process.env.BETTER_AUTH_URL,
   mediaDir = process.env.MEDIA_DIR ?? (process.env.DATABASE_URL ? resolve('data/media') : ''),
   autoMigrate = true,
+  authService: providedAuthService,
+  liveStateRepo: providedLiveStateRepo,
 }: BuildAppOptions = {}) {
   const app = Fastify({
     bodyLimit: 12 * 1024 * 1024,
@@ -61,18 +70,23 @@ export async function buildApp({
       throw error;
     }
   }
-  const authService = createAuthService({
-    db: database?.db,
-    secret: authSecret,
-    baseURL: authBaseUrl,
-  });
+  const authService =
+    providedAuthService ??
+    createAuthService({
+      db: database?.db,
+      secret: authSecret,
+      baseURL: authBaseUrl,
+    });
   const songRepo = createSongRepository(database?.db);
   const scheduleRepo = createScheduleRepository(database?.db);
   const mediaStorage = createMediaStorage(mediaDir);
   const mediaRepo = createMediaRepository(database?.db);
   const themeRepo = createThemeRepository(database?.db);
   const bibleRepo = createBibleRepository(database?.db);
+  const liveStateRepo = providedLiveStateRepo ?? createLiveStateRepository(database?.db);
   const liveHub = new LiveHub();
+  const persistedLiveStates = await liveStateRepo.listAll();
+  liveHub.hydrateStates(persistedLiveStates);
 
   if (authService.usesEphemeralSecret && logger) {
     app.log.warn(
@@ -101,7 +115,7 @@ export async function buildApp({
 
   app.get('/api/v1/info', async () => ({
     name: 'Cuelia',
-    stage: 'media',
+    stage: 'mvp',
     releaseTag: process.env.CUELIA_RELEASE ?? 'development',
     deploymentId: process.env.CUELIA_DEPLOYMENT ?? 'local',
   }));
@@ -113,13 +127,14 @@ export async function buildApp({
   await registerThemesPlugin(app, authService, themeRepo, mediaRepo);
   await registerBiblePlugin(app, authService, bibleRepo);
   await registerLivePlugin(app, authService, liveHub);
+  await registerBackupPlugin(app, authService, { songRepo, scheduleRepo, themeRepo });
 
   const io = new Server(app.server, {
     transports: ['websocket'],
     serveClient: false,
   });
 
-  attachLiveSocketHandlers(io, authService, liveHub, themeRepo);
+  attachLiveSocketHandlers(io, authService, liveHub, themeRepo, liveStateRepo);
 
   app.addHook('onClose', async () => {
     await new Promise<void>((done) => io.close(() => done()));

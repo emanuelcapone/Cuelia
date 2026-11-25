@@ -4,6 +4,30 @@ Tutte le modifiche rilevanti al progetto vengono documentate in questo file, pas
 
 ---
 
+## [Passo 7] — Controllo remoto mobile/tablet, Persistenza stato live e Backup spazio (RF-09, RF-10, RNF-08 — Completamento MVP) (2026-11-25)
+
+### Persistenza stato live al riavvio (`RF-10`, Criterio MVP #9)
+- Aggiunta in `apps/server/src/db/schema.ts` la tabella PostgreSQL `live_state` legata allo spazio di lavoro (con cancellazione a cascata) e generata la migrazione `apps/server/drizzle/0005_live_state_persistence.sql`, applicata automaticamente all'avvio del server.
+- Creato `apps/server/src/modules/live/live-state-repository.ts` (`DrizzleLiveStateRepository` e `MemoryLiveStateRepository`) e aggiornati `live-hub.ts`, `live-plugin.ts` e `app.ts`: ogni variazione dello stato in onda (scaletta, slide, modalità di uscita, tema attivo e messaggio palco) viene salvata su database e ripristinata automaticamente al riavvio del server/container, così i display riconnessi riprendono esattamente dall'ultima slide.
+
+### Controllo remoto ottimizzato per mobile e tablet (`RF-09`)
+- Creato il pannello touch-first `apps/web/src/components/RemoteControlPanel.tsx`, accessibile sia dalla nuova scheda **Telecomando** (scheda predefinita per il ruolo `Operatore remoto`) sia tramite la rotta dedicata **`/remote`** (salvabile nei preferiti del telefono o tablet, con schermata di accesso integrata).
+- Controlli progettati per l'uso con una mano in sala o sul palco: pulsanti touch grandi per `Precedente` / `Successiva`, navigazione con gesture di scorrimento orizzontale (swipe) sulla slide corrente, **Blocca tocco / Sblocca comandi** contro tocchi accidentali (`RNF-06`), passaggio rapido tra elementi della scaletta (`Elemento prec.` / `Elemento succ.` ed elenco scaletta tappabile), salto diretto alle slide, modalità uscita (`In onda`, `Nero`, `Pulisci testo`, `Logo`, `Interrompi Live`), selettore **Tema attivo** e invio rapido di avvisi al **Monitor palco**.
+- Applicato lato server il controllo dell'opzione di spazio `Consenti controllo remoto` (`allowRemoteControl`): quando l'amministratore la disattiva, gli utenti con ruolo `remote` non possono inviare comandi di proiezione (`REMOTE_CONTROL_DISABLED`), mentre amministratori e operatori di regia mantengono il pieno controllo.
+- Aggiunti nella sezione uscite della **Regia live** (`LiveControlPanel.tsx`) i pulsanti rapidi **Apri Telecomando (`/remote`)** e **Copia URL Telecomando**.
+
+### Backup e ripristino spazio di lavoro (`RNF-08`)
+- Creato il modulo backend `apps/server/src/modules/backup/backup-plugin.ts` con gli endpoint riservati agli amministratori dello spazio (`users:manage`):
+  - `GET /api/v1/workspaces/:id/backup`: esporta in un unico file JSON canti, scalette, temi e impostazioni dello spazio, senza mai includere password, token o credenziali utente.
+  - `POST /api/v1/workspaces/:id/backup/restore`: valida ogni canto, scaletta e tema del file prima del ripristino e rimuove eventuali riferimenti a immagini/temi appartenenti a spazi diversi.
+- Creato il pannello `apps/web/src/components/WorkspaceBackupPanel.tsx` nella scheda **Spazio e sicurezza** (visibile solo agli amministratori) con download diretto del backup JSON e ripristino da file locale con riepilogo dettagliato.
+- Aggiornato `stage: 'mvp'` su `/api/v1/info`, aggiunte tutte le traduzioni italiano/inglese (`apps/web/src/i18n.ts`), estesi i test di integrazione Vitest (`apps/server/src/app.test.ts`), i test E2E Playwright (`tests/e2e/scaffold.spec.ts`) e `apps/server/src/modules/README.md`.
+
+### Note operative per il deploy in produzione (Asus / Komodo)
+- Al prossimo deploy il server applicherà automaticamente la migrazione SQL `0005_live_state_persistence.sql` sul database PostgreSQL (nessuna azione manuale richiesta; il volume persistente `media:/app/data/media` è già configurato in `deploy/compose.komodo.yaml`).
+
+---
+
 ## [Passo 6] — Temi grafici, Bibbia offline e Libreria immagini (RF-06, RF-07, RF-08) (2026-11-25)
 
 ### Schema database e migrazione SQL

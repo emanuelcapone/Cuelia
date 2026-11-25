@@ -27,6 +27,7 @@ export interface Messages {
   signOut: string;
   signedInAs: string;
   navLive: string;
+  navRemote: string;
   navSongs: string;
   navSchedules: string;
   navBible: string;
@@ -391,6 +392,34 @@ export interface Messages {
   mediaAddedToScheduleFeedback: string;
   mediaDeleteButton: string;
   mediaReadOnlyNotice: string;
+  // RF-09: Remote Control (Mobile & Tablet)
+  remoteHeading: string;
+  remoteTouchLock: string;
+  remoteTouchUnlock: string;
+  remoteLockedNotice: string;
+  remotePrevItem: string;
+  remoteNextItem: string;
+  remoteScheduleHeading: string;
+  remoteSlidesHeading: string;
+  remoteDisabledNotice: string;
+  remoteOpenLink: string;
+  remoteCopyUrl: string;
+  remoteCopiedUrl: string;
+  remoteBackToStudio: string;
+  remoteSwipeHint: string;
+  remoteDisplaysConnected: string;
+  // RNF-08: Workspace Backup & Restore
+  backupHeading: string;
+  backupDescription: string;
+  backupExportButton: string;
+  backupExportingButton: string;
+  backupExportedFeedback: string;
+  backupImportLabel: string;
+  backupRestoreButton: string;
+  backupRestoringButton: string;
+  backupRestoredFeedback: string;
+  backupInvalidError: string;
+  backupSecurityNote: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -410,6 +439,7 @@ export const messages: Record<Locale, Messages> = {
     signOut: 'Esci',
     signedInAs: 'Connesso come',
     navLive: 'Regia live',
+    navRemote: 'Telecomando',
     navSongs: 'Libreria canti',
     navSchedules: 'Scalette e slide',
     navBible: 'Bibbia',
@@ -840,6 +870,35 @@ export const messages: Record<Locale, Messages> = {
     mediaAddedToScheduleFeedback: 'Immagine aggiunta alla scaletta.',
     mediaDeleteButton: 'Elimina',
     mediaReadOnlyNotice: 'Accesso in sola lettura: puoi visualizzare le immagini ma non caricarle.',
+    remoteHeading: 'Telecomando regia',
+    remoteTouchLock: 'Blocca tocco',
+    remoteTouchUnlock: 'Sblocca comandi',
+    remoteLockedNotice: 'Comandi bloccati per evitare tocchi accidentali. Tocca «Sblocca comandi» per riprendere.',
+    remotePrevItem: 'Elemento prec.',
+    remoteNextItem: 'Elemento succ.',
+    remoteScheduleHeading: 'Scaletta rapida',
+    remoteSlidesHeading: 'Slide dell’elemento in onda',
+    remoteDisabledNotice:
+      'Il controllo remoto è attualmente disabilitato dall’amministratore per questo spazio.',
+    remoteOpenLink: 'Apri Telecomando (/remote)',
+    remoteCopyUrl: 'Copia URL Telecomando',
+    remoteCopiedUrl: 'URL Telecomando copiato',
+    remoteBackToStudio: 'Regia completa',
+    remoteSwipeHint: 'Scorri a sinistra o destra sulla slide per cambiare',
+    remoteDisplaysConnected: 'display connessi',
+    backupHeading: 'Backup e ripristino spazio',
+    backupDescription:
+      'Esporta in un file JSON tutti i canti, le scalette, i temi e le impostazioni di questo spazio oppure ripristina un backup precedente.',
+    backupExportButton: 'Scarica backup JSON',
+    backupExportingButton: 'Esportazione…',
+    backupExportedFeedback: 'Backup JSON scaricato correttamente.',
+    backupImportLabel: 'File di backup (.json)',
+    backupRestoreButton: 'Ripristina backup',
+    backupRestoringButton: 'Ripristino in corso…',
+    backupRestoredFeedback: 'Ripristino completato',
+    backupInvalidError: 'File di backup non valido o danneggiato. Controlla che sia un JSON Cuelia.',
+    backupSecurityNote:
+      'Il backup non include mai password, token o credenziali utente. I file immagine locali vanno salvati dal volume media.',
   },
   en: {
     title: 'Cuelia',
@@ -857,6 +916,7 @@ export const messages: Record<Locale, Messages> = {
     signOut: 'Sign out',
     signedInAs: 'Signed in as',
     navLive: 'Live control',
+    navRemote: 'Remote',
     navSongs: 'Song library',
     navSchedules: 'Schedules & slides',
     navBible: 'Bible',
@@ -1287,6 +1347,35 @@ export const messages: Record<Locale, Messages> = {
     mediaAddedToScheduleFeedback: 'Image added to schedule.',
     mediaDeleteButton: 'Delete',
     mediaReadOnlyNotice: 'Read-only access: you can browse images without uploading.',
+    remoteHeading: 'Remote control',
+    remoteTouchLock: 'Lock touch',
+    remoteTouchUnlock: 'Unlock controls',
+    remoteLockedNotice: 'Controls are locked against accidental taps. Tap “Unlock controls” to resume.',
+    remotePrevItem: 'Prev item',
+    remoteNextItem: 'Next item',
+    remoteScheduleHeading: 'Quick schedule',
+    remoteSlidesHeading: 'Slides in live item',
+    remoteDisabledNotice:
+      'Remote control is currently disabled by an administrator for this workspace.',
+    remoteOpenLink: 'Open Remote (/remote)',
+    remoteCopyUrl: 'Copy Remote URL',
+    remoteCopiedUrl: 'Remote URL copied',
+    remoteBackToStudio: 'Full control room',
+    remoteSwipeHint: 'Swipe left or right on the slide to navigate',
+    remoteDisplaysConnected: 'displays connected',
+    backupHeading: 'Workspace backup & restore',
+    backupDescription:
+      'Export all songs, schedules, themes, and workspace settings into a JSON file, or restore a previous backup into this workspace.',
+    backupExportButton: 'Download JSON backup',
+    backupExportingButton: 'Exporting…',
+    backupExportedFeedback: 'JSON backup downloaded successfully.',
+    backupImportLabel: 'Backup file (.json)',
+    backupRestoreButton: 'Restore backup',
+    backupRestoringButton: 'Restoring…',
+    backupRestoredFeedback: 'Restore completed',
+    backupInvalidError: 'Invalid or corrupted backup file. Make sure it is a Cuelia JSON backup.',
+    backupSecurityNote:
+      'Backups never include passwords, tokens, or user credentials. Local image files are stored in the media volume.',
   },
 };
 

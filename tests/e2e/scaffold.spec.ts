@@ -98,10 +98,7 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   // RF-06: Open Temi tab, create a custom theme and verify it is saved.
   await page.getByRole('tab', { name: 'Temi', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Temi grafici' })).toBeVisible();
-  await page
-    .getByRole('complementary')
-    .getByRole('button', { name: 'Nuovo tema', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Nuovo tema', exact: true }).first().click();
   await page.locator('#theme-name').fill('Oro Domenicale');
   await page.getByRole('button', { name: 'Salva tema', exact: true }).click();
   await expect(page.getByText('Tema salvato correttamente.', { exact: true })).toBeVisible();
@@ -110,11 +107,26 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   await page.getByRole('tab', { name: 'Immagini', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Libreria immagini' })).toBeVisible();
 
+  // RF-09: Switch to Telecomando tab, verify touch-lock toggle and dedicated /remote route.
+  await page.getByRole('tab', { name: 'Telecomando', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Telecomando regia', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Blocca tocco', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sblocca comandi', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Sblocca comandi', exact: true }).click();
+
+  const remotePage = await context.newPage();
+  await remotePage.goto('/remote');
+  await expect(
+    remotePage.getByRole('heading', { name: 'Telecomando regia', exact: true }),
+  ).toBeVisible();
+  await remotePage.close();
+
   await mainDisplayPage.close();
   await stageDisplayPage.close();
 
-  // Switch to Spazio e sicurezza tab and create a username-only operator (no email).
+  // Switch to Spazio e sicurezza tab, verify Backup panel and create a username-only operator (no email).
   await page.getByRole('tab', { name: 'Spazio e sicurezza' }).click();
+  await expect(page.getByRole('heading', { name: 'Backup e ripristino spazio', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Utenti e ruoli' })).toBeVisible();
 
   await page.locator('#new-user-name').fill('Operatore A');

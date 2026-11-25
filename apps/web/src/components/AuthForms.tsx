@@ -5,7 +5,7 @@ import {
   ApiError,
   bootstrapAdmin,
   registerIsolatedAdmin,
-  signInWithEmail,
+  signInWithIdentifier,
 } from '../lib/auth-api';
 
 interface AdminSetupFormProps {
@@ -18,6 +18,7 @@ interface AdminSetupFormProps {
 function AdminSetupForm({ t, locale, mode, onAuthenticated }: AdminSetupFormProps) {
   const [workspaceName, setWorkspaceName] = useState('');
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -30,6 +31,13 @@ function AdminSetupForm({ t, locale, mode, onAuthenticated }: AdminSetupFormProp
     event.preventDefault();
     setError(null);
 
+    const trimmedUsername = username.trim();
+    const trimmedEmail = email.trim();
+    if (!trimmedUsername && !trimmedEmail) {
+      setError(t.identityRequiredError);
+      return;
+    }
+
     if (password !== confirmPassword) {
       setError(t.passwordMismatch);
       return;
@@ -39,7 +47,8 @@ function AdminSetupForm({ t, locale, mode, onAuthenticated }: AdminSetupFormProp
     try {
       const payload = {
         name,
-        email,
+        ...(trimmedUsername ? { username: trimmedUsername } : {}),
+        ...(trimmedEmail ? { email: trimmedEmail } : {}),
         password,
         locale,
         ...(workspaceName.trim() ? { workspaceName: workspaceName.trim() } : {}),
@@ -50,7 +59,9 @@ function AdminSetupForm({ t, locale, mode, onAuthenticated }: AdminSetupFormProp
           : await registerIsolatedAdmin(payload);
       onAuthenticated(session);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'EMAIL_EXISTS') {
+      if (err instanceof ApiError && err.code === 'USERNAME_EXISTS') {
+        setError(t.usernameExistsError);
+      } else if (err instanceof ApiError && err.code === 'EMAIL_EXISTS') {
         setError(t.emailExistsError);
       } else {
         setError(t.genericError);
@@ -95,18 +106,39 @@ function AdminSetupForm({ t, locale, mode, onAuthenticated }: AdminSetupFormProp
       </div>
 
       <div className="space-y-1">
-        <label htmlFor={`${prefix}-email`} className="block text-sm font-medium">
-          {t.emailLabel}
-        </label>
-        <input
-          id={`${prefix}-email`}
-          type="email"
-          required
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600"
-        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor={`${prefix}-username`} className="block text-sm font-medium">
+              {t.usernameLabel}
+            </label>
+            <input
+              id={`${prefix}-username`}
+              type="text"
+              minLength={3}
+              maxLength={32}
+              autoComplete="username"
+              placeholder={t.usernamePlaceholder}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor={`${prefix}-email`} className="block text-sm font-medium">
+              {t.emailOptionalLabel}
+            </label>
+            <input
+              id={`${prefix}-email`}
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600"
+            />
+          </div>
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t.usernameHint}</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -174,7 +206,7 @@ interface BootstrapFormProps {
 
 export function BootstrapForm({ t, locale, onAuthenticated }: BootstrapFormProps) {
   return (
-    <section className="rounded-lg border border-slate-300 bg-white/80 p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
+    <section className="rounded-lg border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
       <h2 className="text-xl font-semibold">{t.bootstrapTitle}</h2>
       <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{t.bootstrapDescription}</p>
       <AdminSetupForm
@@ -195,7 +227,7 @@ interface AuthEntryCardProps {
 
 export function AuthEntryCard({ t, locale, onAuthenticated }: AuthEntryCardProps) {
   const [tab, setTab] = useState<'signin' | 'register'>('signin');
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -205,7 +237,7 @@ export function AuthEntryCard({ t, locale, onAuthenticated }: AuthEntryCardProps
     setError(null);
     setSubmitting(true);
     try {
-      const session = await signInWithEmail({ email, password });
+      const session = await signInWithIdentifier({ identifier, password });
       onAuthenticated(session);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 400)) {
@@ -219,7 +251,7 @@ export function AuthEntryCard({ t, locale, onAuthenticated }: AuthEntryCardProps
   }
 
   return (
-    <section className="rounded-lg border border-slate-300 bg-white/80 p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
+    <section className="rounded-lg border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
       <div
         role="tablist"
         className="mb-5 flex gap-2 border-b border-slate-200 pb-3 dark:border-slate-700"
@@ -260,15 +292,16 @@ export function AuthEntryCard({ t, locale, onAuthenticated }: AuthEntryCardProps
           <form onSubmit={handleSignIn} className="mt-5 space-y-4">
             <div className="space-y-1">
               <label htmlFor="signin-email" className="block text-sm font-medium">
-                {t.emailLabel}
+                {t.identifierLabel}
               </label>
               <input
                 id="signin-email"
-                type="email"
+                type="text"
                 required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="username"
+                placeholder={t.identifierPlaceholder}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600"
               />
             </div>

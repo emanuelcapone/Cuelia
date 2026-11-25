@@ -20,7 +20,7 @@ interface WorkspaceSharingPanelProps {
 }
 
 interface CoSignerInput {
-  email: string;
+  identifier: string;
   password: string;
 }
 
@@ -45,7 +45,7 @@ export function WorkspaceSharingPanel({
   const [groups, setGroups] = useState<ShareGroupSummary[]>([]);
   const [groupName, setGroupName] = useState('');
   const [currentAdminPassword, setCurrentAdminPassword] = useState('');
-  const [coSigners, setCoSigners] = useState<CoSignerInput[]>([{ email: '', password: '' }]);
+  const [coSigners, setCoSigners] = useState<CoSignerInput[]>([{ identifier: '', password: '' }]);
   const [coSigning, setCoSigning] = useState(false);
   const [confirmLeaveId, setConfirmLeaveId] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<{
@@ -104,7 +104,7 @@ export function WorkspaceSharingPanel({
   }
 
   function addCoSignerRow() {
-    setCoSigners((prev) => [...prev, { email: '', password: '' }]);
+    setCoSigners((prev) => [...prev, { identifier: '', password: '' }]);
   }
 
   function removeCoSignerRow(index: number) {
@@ -124,7 +124,7 @@ export function WorkspaceSharingPanel({
       setGroups(result.groups);
       onWorkspacesChanged(result.workspaces);
       setCurrentAdminPassword('');
-      setCoSigners([{ email: '', password: '' }]);
+      setCoSigners([{ identifier: '', password: '' }]);
       setGroupName('');
       setShareFeedback({ kind: 'ok', text: t.coSignSuccess });
     } catch (error) {
@@ -411,10 +411,11 @@ export function WorkspaceSharingPanel({
                     </label>
                     <input
                       id={`cosigner-email-${index}`}
-                      type="email"
+                      type="text"
                       required
-                      value={signer.email}
-                      onChange={(e) => updateCoSigner(index, 'email', e.target.value)}
+                      placeholder={t.identifierPlaceholder}
+                      value={signer.identifier}
+                      onChange={(e) => updateCoSigner(index, 'identifier', e.target.value)}
                       className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-600"
                     />
                   </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   USER_ROLES,
+  formatUserIdentifier,
   type AuthUser,
   type Locale,
   type UserRole,
@@ -35,6 +36,7 @@ export function UserManagementPanel({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('operator');
@@ -61,6 +63,7 @@ export function UserManagementPanel({
 
   function translateError(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'USERNAME_EXISTS') return t.usernameExistsError;
       if (error.code === 'EMAIL_EXISTS') return t.emailExistsError;
       if (error.code === 'LAST_ADMIN_PROTECTED') return t.lastAdminError;
       if (error.code === 'CANNOT_DELETE_SELF') return t.cannotDeleteSelfError;
@@ -71,11 +74,20 @@ export function UserManagementPanel({
   async function handleCreateUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFeedback(null);
+
+    const trimmedUsername = username.trim();
+    const trimmedEmail = email.trim();
+    if (!trimmedUsername && !trimmedEmail) {
+      setFeedback({ kind: 'error', text: t.identityRequiredError });
+      return;
+    }
+
     setCreating(true);
     try {
       const created = await createUser({
         name,
-        email,
+        ...(trimmedUsername ? { username: trimmedUsername } : {}),
+        ...(trimmedEmail ? { email: trimmedEmail } : {}),
         password,
         role,
         locale: userLocale,
@@ -83,6 +95,7 @@ export function UserManagementPanel({
       });
       setUsers((prev) => [...prev, created]);
       setName('');
+      setUsername('');
       setEmail('');
       setPassword('');
       setRole('operator');
@@ -154,6 +167,7 @@ export function UserManagementPanel({
           <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-700 dark:border-slate-700">
             {users.map((item) => {
               const isSelf = item.id === currentUserId;
+              const identifierLabel = formatUserIdentifier(item);
               return (
                 <li
                   key={item.id}
@@ -169,13 +183,13 @@ export function UserManagementPanel({
                       )}
                     </div>
                     <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                      {item.email}
+                      {identifierLabel}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <select
-                      aria-label={`${t.roleLabel} ${item.email}`}
+                      aria-label={`${t.roleLabel} ${identifierLabel}`}
                       value={item.role}
                       onChange={(e) => void handleRoleChange(item.id, e.target.value as UserRole)}
                       className="rounded-md border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-600"
@@ -228,7 +242,7 @@ export function UserManagementPanel({
       >
         <h3 className="text-base font-semibold">{t.createUserHeading}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
+          <div className="space-y-1 sm:col-span-2">
             <label htmlFor="new-user-name" className="block text-sm font-medium">
               {t.nameLabel}
             </label>
@@ -245,13 +259,29 @@ export function UserManagementPanel({
           </div>
 
           <div className="space-y-1">
+            <label htmlFor="new-user-username" className="block text-sm font-medium">
+              {t.usernameLabel}
+            </label>
+            <input
+              id="new-user-username"
+              type="text"
+              minLength={3}
+              maxLength={32}
+              placeholder={t.usernamePlaceholder}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600"
+            />
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t.usernameHint}</p>
+          </div>
+
+          <div className="space-y-1">
             <label htmlFor="new-user-email" className="block text-sm font-medium">
-              {t.emailLabel}
+              {t.emailOptionalLabel}
             </label>
             <input
               id="new-user-email"
               type="email"
-              required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600"

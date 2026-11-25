@@ -18,6 +18,7 @@ declare module 'fastify' {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
 function buildHeadersFromRequest(request: FastifyRequest): Headers {
   const headers = new Headers();
@@ -90,11 +91,33 @@ function parseOptionalWorkspaceName(value: unknown): string | undefined | null {
   return trimmed;
 }
 
-function parseEmail(value: unknown): string | null {
+function parseOptionalEmail(value: unknown): string | undefined | null {
+  if (value === undefined || value === null || value === '') return undefined;
   if (typeof value !== 'string') return null;
   const normalized = value.trim().toLowerCase();
+  if (normalized.length === 0) return undefined;
   if (normalized.length > 254 || !EMAIL_PATTERN.test(normalized)) return null;
   return normalized;
+}
+
+function parseOptionalUsername(value: unknown): string | undefined | null {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase().replace(/^@/, '');
+  if (normalized.length === 0) return undefined;
+  if (!USERNAME_PATTERN.test(normalized)) return null;
+  return normalized;
+}
+
+function parseIdentifier(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed.length < 3 || trimmed.length > 254) return null;
+  if (trimmed.includes('@')) {
+    return EMAIL_PATTERN.test(trimmed) ? trimmed : null;
+  }
+  const cleanUser = trimmed.replace(/^@/, '');
+  return USERNAME_PATTERN.test(cleanUser) ? cleanUser : null;
 }
 
 function parsePassword(value: unknown): string | null {
@@ -197,24 +220,67 @@ export async function registerAuthPlugin(app: FastifyInstance, authService: Auth
     };
   });
 
+  app.post('/api/v1/auth/sign-in', async (request, reply) => {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const rawIdentifier = body.identifier ?? body.username ?? body.email;
+    const identifier = parseIdentifier(rawIdentifier);
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!identifier || password.length === 0) {
+      return reply.code(400).send({
+        error: 'INVALID_INPUT',
+        message: 'Valid email or username and password are required.',
+      });
+    }
+
+    const result = await authService.signInWithIdentifier({ identifier, password });
+    if (!result.ok) {
+      return reply.code(result.status).send({ error: result.code, message: result.message });
+    }
+
+    for (const cookie of result.setCookies) {
+      reply.header('set-cookie', cookie);
+    }
+    if (result.token) {
+      reply.header('set-auth-token', result.token);
+    }
+
+    return {
+      user: result.session.user,
+      workspace: result.session.workspace,
+      permissions: result.session.permissions,
+      token: result.token,
+    };
+  });
+
   app.post('/api/v1/auth/bootstrap', async (request, reply) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     const name = parseName(body.name);
-    const email = parseEmail(body.email);
+    const email = parseOptionalEmail(body.email);
+    const username = parseOptionalUsername(body.username);
     const password = parsePassword(body.password);
     const locale = isLocale(body.locale) ? body.locale : 'it';
     const workspaceName = parseOptionalWorkspaceName(body.workspaceName);
 
-    if (!name || !email || !password || workspaceName === null) {
+    if (
+      !name ||
+      email === null ||
+      username === null ||
+      (!email && !username) ||
+      !password ||
+      workspaceName === null
+    ) {
       return reply.code(400).send({
         error: 'INVALID_INPUT',
-        message: 'Name (2-80 chars), valid email, and password (8-128 chars) are required.',
+        message:
+          'Name (2-80 chars), username (3-32 chars) or valid email, and password (8-128 chars) are required.',
       });
     }
 
     const result = await authService.bootstrapFirstAdmin({
       name,
-      email,
+      email: email ?? null,
+      username: username ?? null,
       password,
       locale,
       workspaceName,
@@ -242,21 +308,31 @@ export async function registerAuthPlugin(app: FastifyInstance, authService: Auth
   app.post('/api/v1/auth/register-admin', async (request, reply) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     const name = parseName(body.name);
-    const email = parseEmail(body.email);
+    const email = parseOptionalEmail(body.email);
+    const username = parseOptionalUsername(body.username);
     const password = parsePassword(body.password);
     const locale = isLocale(body.locale) ? body.locale : 'it';
     const workspaceName = parseOptionalWorkspaceName(body.workspaceName);
 
-    if (!name || !email || !password || workspaceName === null) {
+    if (
+      !name ||
+      email === null ||
+      username === null ||
+      (!email && !username) ||
+      !password ||
+      workspaceName === null
+    ) {
       return reply.code(400).send({
         error: 'INVALID_INPUT',
-        message: 'Name (2-80 chars), valid email, and password (8-128 chars) are required.',
+        message:
+          'Name (2-80 chars), username (3-32 chars) or valid email, and password (8-128 chars) are required.',
       });
     }
 
     const result = await authService.registerIsolatedAdmin({
       name,
-      email,
+      email: email ?? null,
+      username: username ?? null,
       password,
       locale,
       workspaceName,
@@ -400,18 +476,18 @@ export async function registerAuthPlugin(app: FastifyInstance, authService: Auth
         });
       }
 
-      const parsedCoSigners: Array<{ email: string; password: string }> = [];
+      const parsedCoSigners: Array<{ identifier: string; password: string }> = [];
       for (const entry of rawCoSigners) {
         if (!entry || typeof entry !== 'object') {
           return reply.code(400).send({ error: 'INVALID_INPUT' });
         }
         const record = entry as Record<string, unknown>;
-        const email = parseEmail(record.email);
+        const identifier = parseIdentifier(record.identifier ?? record.username ?? record.email);
         const password = typeof record.password === 'string' ? record.password : '';
-        if (!email || password.length === 0) {
+        if (!identifier || password.length === 0) {
           return reply.code(400).send({ error: 'INVALID_INPUT' });
         }
-        parsedCoSigners.push({ email, password });
+        parsedCoSigners.push({ identifier, password });
       }
 
       const result = await authService.coSignShareWorkspaces({
@@ -483,21 +559,24 @@ export async function registerAuthPlugin(app: FastifyInstance, authService: Auth
       }
 
       const name = parseName(body.name);
-      const email = parseEmail(body.email);
+      const email = parseOptionalEmail(body.email);
+      const username = parseOptionalUsername(body.username);
       const password = parsePassword(body.password);
       const role = isUserRole(body.role) ? body.role : null;
       const locale = isLocale(body.locale) ? body.locale : 'it';
 
-      if (!name || !email || !password || !role) {
+      if (!name || email === null || username === null || (!email && !username) || !password || !role) {
         return reply.code(400).send({
           error: 'INVALID_INPUT',
-          message: 'Name, valid email, password (8+ chars), and valid role are required.',
+          message:
+            'Name, username (3-32 chars) or valid email, password (8+ chars), and valid role are required.',
         });
       }
 
       const result = await authService.createUserInWorkspace({
         name,
-        email,
+        email: email ?? null,
+        username: username ?? null,
         password,
         role,
         locale,

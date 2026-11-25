@@ -1,0 +1,155 @@
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import type { MediaStorage } from '../../../../../packages/contracts/src/index.js';
+
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
+
+const SAFE_STORAGE_KEY_RE = /^[a-zA-Z0-9._-]+$/;
+
+export interface InspectedImage {
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+  extension: 'png' | 'jpg' | 'webp' | 'gif';
+  width: number;
+  height: number;
+}
+
+/**
+ * Inspects raw binary magic bytes to verify genuine raster image formats.
+ * Explicitly excludes SVG and active web formats to prevent stored XSS.
+ */
+export function inspectImageBuffer(bytes: Uint8Array): InspectedImage | null {
+  if (bytes.length < 12 || bytes.length > MAX_IMAGE_BYTES) {
+    return null;
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    return { mimeType: 'image/png', extension: 'png', width, height };
+  }
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    let width = 0;
+    let height = 0;
+    let offset = 2;
+    while (offset + 9 < bytes.length) {
+      if (bytes[offset] !== 0xff) break;
+      const marker = bytes[offset + 1]!;
+      if (marker === 0xc0 || marker === 0xc2) {
+        height = (bytes[offset + 5]! << 8) | bytes[offset + 6]!;
+        width = (bytes[offset + 7]! << 8) | bytes[offset + 8]!;
+        break;
+      }
+      if (marker === 0xd9 || marker === 0xda) break;
+      const segmentLen = (bytes[offset + 2]! << 8) | bytes[offset + 3]!;
+      if (segmentLen < 2) break;
+      offset += 2 + segmentLen;
+    }
+    return { mimeType: 'image/jpeg', extension: 'jpg', width, height };
+  }
+
+  // GIF: GIF87a or GIF89a
+  if (
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    const width = bytes[6]! | (bytes[7]! << 8);
+    const height = bytes[8]! | (bytes[9]! << 8);
+    return { mimeType: 'image/gif', extension: 'gif', width, height };
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { mimeType: 'image/webp', extension: 'webp', width: 0, height: 0 };
+  }
+
+  return null;
+}
+
+export class LocalMediaStorage implements MediaStorage {
+  private readonly baseDir: string;
+
+  constructor(baseDir: string) {
+    this.baseDir = resolve(baseDir);
+  }
+
+  private resolveSafePath(key: string): string {
+    if (!SAFE_STORAGE_KEY_RE.test(key) || key.includes('..')) {
+      throw new Error('INVALID_STORAGE_KEY');
+    }
+    const resolved = resolve(this.baseDir, key);
+    if (!resolved.startsWith(this.baseDir + sep)) {
+      throw new Error('PATH_TRAVERSAL_BLOCKED');
+    }
+    return resolved;
+  }
+
+  async write(key: string, data: Uint8Array): Promise<void> {
+    await mkdir(this.baseDir, { recursive: true });
+    const target = this.resolveSafePath(key);
+    await writeFile(target, data);
+  }
+
+  async read(key: string): Promise<Uint8Array> {
+    const target = this.resolveSafePath(key);
+    const buf = await readFile(target);
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  }
+
+  async remove(key: string): Promise<void> {
+    const target = this.resolveSafePath(key);
+    await rm(target, { force: true });
+  }
+}
+
+export class MemoryMediaStorage implements MediaStorage {
+  private readonly blobs = new Map<string, Uint8Array>();
+
+  async write(key: string, data: Uint8Array): Promise<void> {
+    if (!SAFE_STORAGE_KEY_RE.test(key)) throw new Error('INVALID_STORAGE_KEY');
+    this.blobs.set(key, new Uint8Array(data));
+  }
+
+  async read(key: string): Promise<Uint8Array> {
+    const found = this.blobs.get(key);
+    if (!found) throw new Error('MEDIA_BLOB_NOT_FOUND');
+    return found;
+  }
+
+  async remove(key: string): Promise<void> {
+    this.blobs.delete(key);
+  }
+}
+
+export function createMediaStorage(mediaDir?: string): MediaStorage {
+  if (mediaDir && mediaDir.trim().length > 0) {
+    return new LocalMediaStorage(mediaDir.trim());
+  }
+  return new MemoryMediaStorage();
+}

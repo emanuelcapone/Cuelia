@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
+import { io, type Socket } from 'socket.io-client';
 import {
+  formatUserIdentifier,
   hasPermission,
   type Locale,
   type SessionInfo,
   type WorkspaceSummary,
 } from '../../../packages/contracts/src/index';
 import { AuthEntryCard, BootstrapForm } from './components/AuthForms';
+import { BiblePanel } from './components/BiblePanel';
+import { LiveControlPanel } from './components/LiveControlPanel';
+import { MediaPanel } from './components/MediaPanel';
+import { SchedulesPanel } from './components/SchedulesPanel';
 import { SongLibraryPanel } from './components/SongLibraryPanel';
+import { ThemesPanel } from './components/ThemesPanel';
 import { UserManagementPanel } from './components/UserManagementPanel';
 import { WorkspaceSharingPanel } from './components/WorkspaceSharingPanel';
 import { messages, resolveLocale } from './i18n';
@@ -19,9 +25,9 @@ import {
   signOut,
   updateMyLocale,
 } from './lib/auth-api';
-import { OutputRenderer } from './renderer/OutputRenderer';
+import { DisplayPage } from './renderer/DisplayPage';
 
-type WorkspaceSectionTab = 'songs' | 'admin';
+type WorkspaceSectionTab = 'live' | 'songs' | 'schedules' | 'bible' | 'media' | 'themes' | 'admin';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => resolveLocale(localStorage.getItem('locale')));
@@ -32,6 +38,7 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<WorkspaceSectionTab>('songs');
+  const [directorSocket, setDirectorSocket] = useState<Socket | null>(null);
 
   const t = messages[locale];
 
@@ -96,20 +103,26 @@ export function App() {
   }, [isDisplayRoute, refreshWorkspaces]);
 
   useEffect(() => {
-    if (isDisplayRoute || !session) return;
+    if (isDisplayRoute || !session) {
+      setDirectorSocket(null);
+      return;
+    }
 
     const token = getAuthToken();
     const socket = io({
       transports: ['websocket'],
       withCredentials: true,
+      reconnection: true,
       auth: {
         clientType: 'director',
         ...(token ? { token } : {}),
       },
     });
+    setDirectorSocket(socket);
 
     return () => {
       socket.disconnect();
+      setDirectorSocket(null);
     };
   }, [isDisplayRoute, session]);
 
@@ -130,7 +143,7 @@ export function App() {
     setSession(nextSession);
     setLocale(nextSession.user.locale);
     setSelectedWorkspaceId(nextSession.user.workspaceId);
-    setActiveTab('songs');
+    setActiveTab(nextSession.user.role === 'remote' ? 'live' : 'songs');
     void refreshWorkspaces(nextSession.user.workspaceId);
   }
 
@@ -151,11 +164,13 @@ export function App() {
 
   const profile = location.pathname === '/display/stage' ? 'stage' : 'main';
   if (isDisplayRoute) {
-    return <OutputRenderer profile={profile} slide={null} waitingLabel={t.waiting} />;
+    return <DisplayPage initialProfile={profile} t={t} />;
   }
 
   const canManageUsers = session ? hasPermission(session.user.role, 'users:manage') : false;
   const canWriteLibrary = session ? hasPermission(session.user.role, 'library:write') : false;
+  const canWriteSchedule = session ? hasPermission(session.user.role, 'schedule:write') : false;
+  const canControlLive = session ? hasPermission(session.user.role, 'live:control') : false;
   const activeWorkspace: WorkspaceSummary | null =
     workspaces.find((w) => w.id === selectedWorkspaceId) ??
     (session
@@ -231,8 +246,21 @@ export function App() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
             <div
               role="tablist"
-              className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800/80"
+              className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800/80"
             >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'live'}
+                onClick={() => setActiveTab('live')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'live'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navLive}
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -245,6 +273,58 @@ export function App() {
                 }`}
               >
                 {t.navSongs}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'schedules'}
+                onClick={() => setActiveTab('schedules')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'schedules'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navSchedules}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'bible'}
+                onClick={() => setActiveTab('bible')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'bible'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navBible}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'media'}
+                onClick={() => setActiveTab('media')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'media'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navMedia}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'themes'}
+                onClick={() => setActiveTab('themes')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'themes'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navThemes}
               </button>
               <button
                 type="button"
@@ -298,11 +378,50 @@ export function App() {
             </div>
           </div>
 
-          {activeTab === 'songs' && activeWorkspace ? (
+          {activeTab === 'live' && activeWorkspace ? (
+            <LiveControlPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              workspaceName={activeWorkspace.name}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
+          ) : activeTab === 'songs' && activeWorkspace ? (
             <SongLibraryPanel
               t={t}
               workspaceId={activeWorkspace.id}
               workspaceName={activeWorkspace.name}
+              canWrite={canWriteLibrary}
+            />
+          ) : activeTab === 'schedules' && activeWorkspace ? (
+            <SchedulesPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              workspaceName={activeWorkspace.name}
+              canWrite={canWriteSchedule}
+            />
+          ) : activeTab === 'bible' && activeWorkspace ? (
+            <BiblePanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              canWrite={canWriteLibrary}
+              canWriteSchedule={canWriteSchedule}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
+          ) : activeTab === 'media' && activeWorkspace ? (
+            <MediaPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              canWrite={canWriteLibrary}
+              canWriteSchedule={canWriteSchedule}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
+          ) : activeTab === 'themes' && activeWorkspace ? (
+            <ThemesPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
               canWrite={canWriteLibrary}
             />
           ) : (
@@ -316,7 +435,7 @@ export function App() {
                       <span className="font-medium text-slate-900 dark:text-white">
                         {session.user.name}
                       </span>{' '}
-                      ({session.user.email})
+                      ({formatUserIdentifier(session.user)})
                     </p>
                   </div>
                   <p className="text-xs font-medium text-sky-700 dark:text-sky-300">
@@ -368,10 +487,26 @@ export function App() {
         </span>
         <nav className="flex flex-wrap gap-4 text-sm text-slate-700 dark:text-slate-200">
           <a href="/">{t.director}</a>
-          <a href="/display/main" target="_blank" rel="noreferrer">
+          <a
+            href={
+              activeWorkspace
+                ? `/display/main?workspace=${encodeURIComponent(activeWorkspace.id)}`
+                : '/display/main'
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
             {t.main}
           </a>
-          <a href="/display/stage" target="_blank" rel="noreferrer">
+          <a
+            href={
+              activeWorkspace
+                ? `/display/stage?workspace=${encodeURIComponent(activeWorkspace.id)}`
+                : '/display/stage'
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
             {t.stage}
           </a>
         </nav>

@@ -8,7 +8,19 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { SongSection } from '../../../../packages/contracts/src/index.js';
+import type {
+  ImageFitMode,
+  ScheduleItem,
+  SongSection,
+  ThemeOutputStyle,
+} from '../../../../packages/contracts/src/index.js';
+
+export interface StoredBibleBook {
+  id: string;
+  name: string;
+  aliases: string[];
+  chapters: Record<string, Record<string, string>>;
+}
 
 export const workspace = pgTable('workspace', {
   id: text('id').primaryKey(),
@@ -26,6 +38,7 @@ export const user = pgTable(
   {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
+    username: text('username').unique(),
     email: text('email').notNull().unique(),
     emailVerified: boolean('email_verified').notNull().default(false),
     image: text('image'),
@@ -147,6 +160,100 @@ export const song = pgTable(
     index('song_workspace_id_idx').on(table.workspaceId),
     index('song_workspace_archived_idx').on(table.workspaceId, table.archived),
   ],
+);
+
+export const schedule = pgTable(
+  'schedule',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    serviceDate: text('service_date').notNull().default(''),
+    notes: text('notes').notNull().default(''),
+    items: jsonb('items').$type<ScheduleItem[]>().notNull().default([]),
+    archived: boolean('archived').notNull().default(false),
+    version: integer('version').notNull().default(1),
+    createdByUserId: text('created_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('schedule_workspace_id_idx').on(table.workspaceId),
+    index('schedule_workspace_archived_idx').on(table.workspaceId, table.archived),
+  ],
+);
+
+export const theme = pgTable(
+  'theme',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    mainStyle: jsonb('main_style').$type<ThemeOutputStyle>().notNull(),
+    stageStyle: jsonb('stage_style').$type<ThemeOutputStyle>().notNull(),
+    version: integer('version').notNull().default(1),
+    createdByUserId: text('created_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('theme_workspace_id_idx').on(table.workspaceId),
+    index('theme_workspace_default_idx').on(table.workspaceId, table.isDefault),
+  ],
+);
+
+export const bibleTranslation = pgTable(
+  'bible_translation',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    language: text('language').notNull().default('it'),
+    books: jsonb('books').$type<StoredBibleBook[]>().notNull().default([]),
+    createdByUserId: text('created_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('bible_translation_workspace_id_idx').on(table.workspaceId)],
+);
+
+export const mediaAsset = pgTable(
+  'media_asset',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    fileName: text('file_name').notNull(),
+    storageKey: text('storage_key').notNull().unique(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    width: integer('width').notNull().default(0),
+    height: integer('height').notNull().default(0),
+    fitMode: text('fit_mode').$type<ImageFitMode>().notNull().default('contain'),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    createdByUserId: text('created_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('media_asset_workspace_id_idx').on(table.workspaceId)],
 );
 
 export const authSchema = {

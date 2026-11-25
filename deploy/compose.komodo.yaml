@@ -6,6 +6,8 @@ services:
       - "127.0.0.1:8005:3000"
     environment:
       DATABASE_URL: postgres://cuelia:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/cuelia
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://cuelia.chiesasiloe.it}
       LOG_LEVEL: info
       CUELIA_RELEASE: ${CUELIA_TAG}
       CUELIA_DEPLOYMENT: ${CUELIA_DEPLOYMENT:-bootstrap}

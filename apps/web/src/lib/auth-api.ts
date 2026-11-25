@@ -31,7 +31,7 @@ export function clearAuthToken() {
   inMemoryToken = null;
 }
 
-async function apiFetch<T>(
+export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<{ data: T; response: Response }> {

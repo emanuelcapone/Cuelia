@@ -1,4 +1,14 @@
-import { boolean, index, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+import type { SongSection } from '../../../../packages/contracts/src/index.js';
 
 export const workspace = pgTable('workspace', {
   id: text('id').primaryKey(),
@@ -104,6 +114,38 @@ export const shareGroupMember = pgTable(
   (table) => [
     uniqueIndex('share_group_member_group_workspace_uidx').on(table.groupId, table.workspaceId),
     index('share_group_member_workspace_id_idx').on(table.workspaceId),
+  ],
+);
+
+export const song = pgTable(
+  'song',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    author: text('author').notNull().default(''),
+    language: text('language').notNull().default('it'),
+    musicalKey: text('musical_key').notNull().default(''),
+    copyright: text('copyright').notNull().default(''),
+    ccliNumber: text('ccli_number').notNull().default(''),
+    notes: text('notes').notNull().default(''),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    sections: jsonb('sections').$type<SongSection[]>().notNull().default([]),
+    defaultOrder: jsonb('default_order').$type<string[]>().notNull().default([]),
+    searchText: text('search_text').notNull().default(''),
+    archived: boolean('archived').notNull().default(false),
+    version: integer('version').notNull().default(1),
+    createdByUserId: text('created_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('song_workspace_id_idx').on(table.workspaceId),
+    index('song_workspace_archived_idx').on(table.workspaceId, table.archived),
   ],
 );
 

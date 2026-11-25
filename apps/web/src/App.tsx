@@ -7,6 +7,7 @@ import {
   type WorkspaceSummary,
 } from '../../../packages/contracts/src/index';
 import { AuthEntryCard, BootstrapForm } from './components/AuthForms';
+import { SongLibraryPanel } from './components/SongLibraryPanel';
 import { UserManagementPanel } from './components/UserManagementPanel';
 import { WorkspaceSharingPanel } from './components/WorkspaceSharingPanel';
 import { messages, resolveLocale } from './i18n';
@@ -20,6 +21,8 @@ import {
 } from './lib/auth-api';
 import { OutputRenderer } from './renderer/OutputRenderer';
 
+type WorkspaceSectionTab = 'songs' | 'admin';
+
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => resolveLocale(localStorage.getItem('locale')));
   const [dark, setDark] = useState(() => localStorage.getItem('theme') !== 'light');
@@ -28,6 +31,7 @@ export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<WorkspaceSectionTab>('songs');
 
   const t = messages[locale];
 
@@ -126,6 +130,7 @@ export function App() {
     setSession(nextSession);
     setLocale(nextSession.user.locale);
     setSelectedWorkspaceId(nextSession.user.workspaceId);
+    setActiveTab('songs');
     void refreshWorkspaces(nextSession.user.workspaceId);
   }
 
@@ -150,6 +155,7 @@ export function App() {
   }
 
   const canManageUsers = session ? hasPermission(session.user.role, 'users:manage') : false;
+  const canWriteLibrary = session ? hasPermission(session.user.role, 'library:write') : false;
   const activeWorkspace: WorkspaceSummary | null =
     workspaces.find((w) => w.id === selectedWorkspaceId) ??
     (session
@@ -163,11 +169,11 @@ export function App() {
       : null);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 p-6">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{t.title}</h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300">{t.subtitle}</p>
+    <main className="mx-auto max-w-6xl space-y-6 p-6">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
+        <div className="shrink-0">
+          <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+          <p className="text-xs text-slate-600 dark:text-slate-400">{t.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -199,7 +205,7 @@ export function App() {
             <button
               type="button"
               onClick={() => void handleSignOut()}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
+              className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
             >
               {t.signOut}
             </button>
@@ -208,105 +214,159 @@ export function App() {
       </header>
 
       {loading ? (
-        <p className="rounded-lg border border-slate-300 p-4 text-sm dark:border-slate-700">
+        <p className="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-800">
           {t.loading}
         </p>
       ) : !session ? (
-        needsBootstrap ? (
-          <BootstrapForm t={t} locale={locale} onAuthenticated={handleAuthenticated} />
-        ) : (
-          <AuthEntryCard t={t} locale={locale} onAuthenticated={handleAuthenticated} />
-        )
+        <div className="mx-auto max-w-2xl">
+          {needsBootstrap ? (
+            <BootstrapForm t={t} locale={locale} onAuthenticated={handleAuthenticated} />
+          ) : (
+            <AuthEntryCard t={t} locale={locale} onAuthenticated={handleAuthenticated} />
+          )}
+        </div>
       ) : (
         <div className="space-y-6">
-          <section className="rounded-lg border border-slate-300 bg-white/80 p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-semibold">{t.sessionHeading}</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-300">
-                  {t.signedInAs}{' '}
-                  <span className="font-medium text-slate-900 dark:text-white">
-                    {session.user.name}
-                  </span>{' '}
-                  ({session.user.email})
-                </p>
-              </div>
-              <span className="rounded-md bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                {t.roles[session.user.role]}
+          {/* Workspace toolbar: Section switcher + active workspace selector */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
+            <div
+              role="tablist"
+              className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800/80"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'songs'}
+                onClick={() => setActiveTab('songs')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'songs'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navSongs}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'admin'}
+                onClick={() => setActiveTab('admin')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'admin'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navAdmin}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              {workspaces.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="active-workspace-select"
+                    className="text-xs font-medium text-slate-500 dark:text-slate-400"
+                  >
+                    {t.activeWorkspaceLabel}
+                  </label>
+                  {workspaces.length > 1 ? (
+                    <select
+                      id="active-workspace-select"
+                      value={selectedWorkspaceId}
+                      onChange={(e) => setSelectedWorkspaceId(e.target.value)}
+                    >
+                      {workspaces.map((ws) => (
+                        <option key={ws.id} value={ws.id}>
+                          {ws.name} ({ws.isOwn ? t.ownWorkspaceBadge : t.sharedWorkspaceBadge})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="font-medium">{workspaces[0]!.name}</span>
+                  )}
+                </div>
+              )}
+
+              <span aria-hidden="true" className="text-slate-400">
+                ·
+              </span>
+
+              <span className="text-xs text-slate-600 dark:text-slate-300">
+                {session.user.name} ({t.roles[session.user.role]})
               </span>
             </div>
+          </div>
 
-            {workspaces.length > 0 && (
-              <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-slate-200 px-3 py-2.5 text-sm dark:border-slate-800">
-                <label htmlFor="active-workspace-select" className="font-medium">
-                  {t.activeWorkspaceLabel}:
-                </label>
-                {workspaces.length > 1 ? (
-                  <select
-                    id="active-workspace-select"
-                    value={selectedWorkspaceId}
-                    onChange={(e) => setSelectedWorkspaceId(e.target.value)}
-                  >
-                    {workspaces.map((ws) => (
-                      <option key={ws.id} value={ws.id}>
-                        {ws.name} ({ws.isOwn ? t.ownWorkspaceBadge : t.sharedWorkspaceBadge})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="font-medium">{workspaces[0]!.name}</span>
-                )}
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {workspaces.length > 1 ? t.sharedWorkspaceBadge : t.privateIsolationBadge}
-                </span>
-              </div>
-            )}
+          {activeTab === 'songs' && activeWorkspace ? (
+            <SongLibraryPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              workspaceName={activeWorkspace.name}
+              canWrite={canWriteLibrary}
+            />
+          ) : (
+            <div className="space-y-6">
+              <section className="rounded-lg border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-semibold">{t.sessionHeading}</h2>
+                    <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+                      {t.signedInAs}{' '}
+                      <span className="font-medium text-slate-900 dark:text-white">
+                        {session.user.name}
+                      </span>{' '}
+                      ({session.user.email})
+                    </p>
+                  </div>
+                  <p className="text-xs font-medium text-sky-700 dark:text-sky-300">
+                    {t.roles[session.user.role]}
+                    <span aria-hidden="true"> · </span>
+                    {workspaces.length > 1 ? t.sharedWorkspaceBadge : t.privateIsolationBadge}
+                  </p>
+                </div>
 
-            <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-              {t.roleDescriptions[session.user.role]}
-            </p>
+                <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+                  {t.roleDescriptions[session.user.role]}
+                </p>
 
-            <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {t.permissionsHeading}
-              </h3>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {session.permissions.map((permission) => (
-                  <li
-                    key={permission}
-                    className="rounded border border-slate-300 px-2.5 py-1 text-xs dark:border-slate-700"
-                  >
-                    {t.permissions[permission]}
-                  </li>
-                ))}
-              </ul>
+                <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+                  <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {t.permissionsHeading}
+                  </h3>
+                  <p className="mt-1.5 text-sm text-slate-700 dark:text-slate-200">
+                    {session.permissions.map((permission) => t.permissions[permission]).join(' · ')}
+                  </p>
+                </div>
+              </section>
+
+              {canManageUsers && activeWorkspace && (
+                <>
+                  <WorkspaceSharingPanel
+                    t={t}
+                    activeWorkspace={activeWorkspace}
+                    onWorkspacesChanged={handleWorkspacesChanged}
+                  />
+
+                  <UserManagementPanel
+                    t={t}
+                    currentUserId={session.user.id}
+                    workspaceId={activeWorkspace.id}
+                    workspaceName={activeWorkspace.name}
+                    onUserListChanged={() => void refreshWorkspaces(activeWorkspace.id)}
+                  />
+                </>
+              )}
             </div>
-          </section>
-
-          {canManageUsers && activeWorkspace && (
-            <>
-              <WorkspaceSharingPanel
-                t={t}
-                activeWorkspace={activeWorkspace}
-                onWorkspacesChanged={handleWorkspacesChanged}
-              />
-
-              <UserManagementPanel
-                t={t}
-                currentUserId={session.user.id}
-                workspaceId={activeWorkspace.id}
-                workspaceName={activeWorkspace.name}
-                onUserListChanged={() => void refreshWorkspaces(activeWorkspace.id)}
-              />
-            </>
           )}
         </div>
       )}
 
-      <section className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-        <h2 className="text-sm font-semibold">{t.outputsHeading}</h2>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.outputsHint}</p>
-        <nav className="mt-3 flex flex-wrap gap-4 text-sm">
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        <span>
+          {t.outputsHeading}: {t.outputsHint}
+        </span>
+        <nav className="flex flex-wrap gap-4 text-sm text-slate-700 dark:text-slate-200">
           <a href="/">{t.director}</a>
           <a href="/display/main" target="_blank" rel="noreferrer">
             {t.main}
@@ -315,7 +375,7 @@ export function App() {
             {t.stage}
           </a>
         </nav>
-      </section>
+      </footer>
     </main>
   );
 }

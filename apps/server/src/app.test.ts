@@ -40,7 +40,7 @@ describe('Cuelia server scaffold & info', () => {
     const app = await createTestApp();
     expect((await app.inject('/api/v1/info')).json()).toMatchObject({
       name: 'Cuelia',
-      stage: 'auth',
+      stage: 'songs',
       releaseTag: 'v0.1.1',
       deploymentId: '12345-1',
     });
@@ -471,5 +471,384 @@ describe('Authentication, roles and RBAC', () => {
       adminBSocket.emit('live:command', { workspaceId: adminB.user.workspaceId }, res);
     });
     expect(ownWsAck).toEqual({ ok: false, error: 'LIVE_NOT_IMPLEMENTED', role: 'admin' });
+  });
+});
+
+describe('Song library (RF-01)', () => {
+  it('supports CRUD, optimistic concurrency, Unicode search, duplicate and archive/restore', async () => {
+    const app = await createTestApp();
+
+    expect((await app.inject('/api/v1/songs')).statusCode).toBe(401);
+
+    const adminRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Canti',
+        email: 'admin-songs@cuelia.local',
+        password: 'password-canti-123',
+        locale: 'it',
+        workspaceName: 'Chiesa Siloe',
+      },
+    });
+    const admin = adminRes.json() as { user: { workspaceId: string }; token: string };
+    const headers = { authorization: `Bearer ${admin.token}` };
+
+    // Create a structured song with accented Italian lyrics and custom default playback order.
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/songs',
+      headers,
+      payload: {
+        title: 'La Tua Bontà',
+        author: 'Chiesa Siloe',
+        language: 'it',
+        musicalKey: 'G',
+        ccliNumber: '1234567',
+        copyright: '© 2026 Chiesa Siloe',
+        tags: ['Lode', 'Adorazione'],
+        notes: 'Inizio acustico lento',
+        sections: [
+          { id: 'v1', type: 'verse', label: 'Strofa 1', lyrics: 'Canto la Tua fedeltà\nOgni giorno con me sei' },
+          { id: 'c1', type: 'chorus', label: 'Ritornello', lyrics: 'Grande è la Tua bontà\nPer sempre Ti loderò' },
+        ],
+        defaultOrder: ['v1', 'c1', 'v1', 'c1'],
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const created = createRes.json().song as {
+      id: string;
+      version: number;
+      defaultOrder: string[];
+      tags: string[];
+    };
+    expect(created.version).toBe(1);
+    expect(created.defaultOrder).toEqual(['v1', 'c1', 'v1', 'c1']);
+
+    // Unicode diacritic-insensitive search matches accented lyrics and tags.
+    const searchLyrics = await app.inject({
+      url: '/api/v1/songs?q=fedelta%20bonta',
+      headers,
+    });
+    expect(searchLyrics.statusCode).toBe(200);
+    expect(searchLyrics.json().songs).toHaveLength(1);
+    expect(searchLyrics.json().tags).toEqual(['Adorazione', 'Lode']);
+
+    const filterTag = await app.inject({
+      url: '/api/v1/songs?tag=Lode',
+      headers,
+    });
+    expect(filterTag.json().songs).toHaveLength(1);
+
+    // Update succeeds with matching expectedVersion and increments version.
+    const updateOk = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/songs/${created.id}`,
+      headers,
+      payload: {
+        expectedVersion: 1,
+        title: 'La Tua Bontà (Aggiornato)',
+        author: 'Chiesa Siloe',
+        language: 'it',
+        musicalKey: 'A',
+        tags: ['Lode'],
+        sections: [
+          { id: 'v1', type: 'verse', label: 'Strofa 1', lyrics: 'Canto la Tua fedeltà' },
+          { id: 'c1', type: 'chorus', label: 'Ritornello', lyrics: 'Grande è la Tua bontà' },
+        ],
+        defaultOrder: ['v1', 'c1'],
+      },
+    });
+    expect(updateOk.statusCode).toBe(200);
+    expect(updateOk.json().song.version).toBe(2);
+
+    // Stale expectedVersion triggers 409 VERSION_CONFLICT.
+    const updateConflict = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/songs/${created.id}`,
+      headers,
+      payload: {
+        expectedVersion: 1,
+        title: 'Conflitto',
+        sections: [{ id: 'v1', type: 'verse', label: 'Strofa 1', lyrics: 'Testo' }],
+      },
+    });
+    expect(updateConflict.statusCode).toBe(409);
+    expect(updateConflict.json().error).toBe('VERSION_CONFLICT');
+
+    // Duplicate song appends localized suffix.
+    const dupRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/songs/${created.id}/duplicate`,
+      headers,
+    });
+    expect(dupRes.statusCode).toBe(201);
+    expect(dupRes.json().song.title).toContain('(Copia)');
+
+    // Archive hides song by default and shows it when includeArchived=true; restore brings it back.
+    const archRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/songs/${created.id}/archive`,
+      headers,
+      payload: { archived: true },
+    });
+    expect(archRes.statusCode).toBe(200);
+    expect(archRes.json().song.archived).toBe(true);
+
+    const activeOnly = await app.inject({ url: '/api/v1/songs', headers });
+    expect(activeOnly.json().songs).toHaveLength(1); // Only the duplicate remains active.
+
+    const withArchived = await app.inject({
+      url: '/api/v1/songs?includeArchived=true',
+      headers,
+    });
+    expect(withArchived.json().songs).toHaveLength(2);
+
+    const restoreRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/songs/${created.id}/archive`,
+      headers,
+      payload: { archived: false },
+    });
+    expect(restoreRes.json().song.archived).toBe(false);
+  });
+
+  it('imports OpenLyrics XML, ChordPro and JSON songs safely', async () => {
+    const app = await createTestApp();
+
+    const adminRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Import',
+        email: 'admin-import@cuelia.local',
+        password: 'password-import-123',
+      },
+    });
+    const admin = adminRes.json() as { token: string };
+    const headers = { authorization: `Bearer ${admin.token}` };
+
+    // 1. OpenLyrics XML (including DOCTYPE stripping, <br/>, and <verseOrder>).
+    const openLyricsXml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE song [<!ENTITY xxe "ignored">]>
+<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.8">
+  <properties>
+    <titles><title lang="it">Santo Sei Signore</title></titles>
+    <authors><author>Tradizionale</author></authors>
+    <verseOrder>v1 c1 v1</verseOrder>
+    <key>D</key>
+    <themes><theme>Adorazione</theme></themes>
+  </properties>
+  <lyrics>
+    <verse name="v1"><lines>Santo, santo, santo<br/>Signore onnipotente</lines></verse>
+    <verse name="c1"><lines>A Te sia la gloria<br/>Ora e sempre</lines></verse>
+  </lyrics>
+</song>`;
+
+    const xmlRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/songs/import',
+      headers,
+      payload: { format: 'auto', content: openLyricsXml },
+    });
+    expect(xmlRes.statusCode).toBe(201);
+    const xmlSong = xmlRes.json().songs[0] as {
+      title: string;
+      musicalKey: string;
+      sections: Array<{ id: string; type: string; lyrics: string }>;
+      defaultOrder: string[];
+    };
+    expect(xmlSong.title).toBe('Santo Sei Signore');
+    expect(xmlSong.musicalKey).toBe('D');
+    expect(xmlSong.sections).toHaveLength(2);
+    expect(xmlSong.sections[0]!.lyrics).toContain('\nSignore onnipotente');
+    expect(xmlSong.defaultOrder).toEqual(['sec_v1', 'sec_c1', 'sec_v1']);
+
+    // 2. ChordPro with inline chords stripped and [Ponte] recognized as bridge.
+    const chordPro = `{title: Grazia Meravigliosa}
+{artist: John Newton}
+{key: G}
+{tags: Inno, Grazia}
+[Strofa 1]
+[G]Grazia meravi[C]gliosa che [G]salvò
+[Ponte]
+[Em]Lode a [D]Te per [C]sempre`;
+
+    const choRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/songs/import',
+      headers,
+      payload: { format: 'auto', content: chordPro },
+    });
+    expect(choRes.statusCode).toBe(201);
+    const choSong = choRes.json().songs[0] as {
+      title: string;
+      sections: Array<{ type: string; lyrics: string }>;
+    };
+    expect(choSong.title).toBe('Grazia Meravigliosa');
+    expect(choSong.sections[0]!.lyrics).toBe('Grazia meravigliosa che salvò');
+    expect(choSong.sections[1]!.type).toBe('bridge');
+    expect(choSong.sections[1]!.lyrics).toBe('Lode a Te per sempre');
+
+    // 3. JSON batch import.
+    const jsonBatch = JSON.stringify([
+      {
+        title: 'Canto JSON 1',
+        language: 'it',
+        sections: [{ type: 'verse', label: 'Strofa 1', lyrics: 'Primo canto JSON' }],
+      },
+      {
+        title: 'Canto JSON 2',
+        language: 'en',
+        sections: [{ type: 'chorus', label: 'Chorus', lyrics: 'Second JSON song' }],
+      },
+    ]);
+
+    const jsonRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/songs/import',
+      headers,
+      payload: { format: 'auto', content: jsonBatch },
+    });
+    expect(jsonRes.statusCode).toBe(201);
+    expect(jsonRes.json().importedCount).toBe(2);
+  });
+
+  it('enforces RBAC (library:write) and strict workspace isolation until co-signed', async () => {
+    const app = await createTestApp();
+
+    const adminARes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin A',
+        email: 'admin-a-songs@cuelia.local',
+        password: 'password-admin-a',
+        workspaceName: 'Spazio A',
+      },
+    });
+    const adminA = adminARes.json() as { user: { workspaceId: string }; token: string };
+    const headersA = { authorization: `Bearer ${adminA.token}` };
+
+    // Create an operator and a viewer in Workspace A.
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/users',
+      headers: headersA,
+      payload: {
+        name: 'Operatore A',
+        email: 'op-a-songs@cuelia.local',
+        password: 'password-op-123',
+        role: 'operator',
+      },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/users',
+      headers: headersA,
+      payload: {
+        name: 'Viewer A',
+        email: 'viewer-a-songs@cuelia.local',
+        password: 'password-viewer-123',
+        role: 'viewer',
+      },
+    });
+
+    const opSignIn = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      payload: { email: 'op-a-songs@cuelia.local', password: 'password-op-123' },
+    });
+    const opHeaders = {
+      authorization: `Bearer ${String(opSignIn.headers['set-auth-token'] ?? opSignIn.json().token)}`,
+    };
+
+    const viewerSignIn = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      payload: { email: 'viewer-a-songs@cuelia.local', password: 'password-viewer-123' },
+    });
+    const viewerHeaders = {
+      authorization: `Bearer ${String(viewerSignIn.headers['set-auth-token'] ?? viewerSignIn.json().token)}`,
+    };
+
+    // Operator can create a song in Workspace A.
+    const opCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/songs',
+      headers: opHeaders,
+      payload: {
+        title: 'Canto Privato di A',
+        sections: [{ type: 'verse', label: 'Strofa 1', lyrics: 'Testo riservato di A' }],
+      },
+    });
+    expect(opCreate.statusCode).toBe(201);
+    const songAId = opCreate.json().song.id as string;
+
+    // Viewer can read Workspace A's songs, but gets 403 on write operations.
+    const viewerList = await app.inject({ url: '/api/v1/songs', headers: viewerHeaders });
+    expect(viewerList.statusCode).toBe(200);
+    expect(viewerList.json().songs).toHaveLength(1);
+
+    const viewerCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/songs',
+      headers: viewerHeaders,
+      payload: {
+        title: 'Tentativo Viewer',
+        sections: [{ type: 'verse', label: 'Strofa 1', lyrics: 'Bloccato' }],
+      },
+    });
+    expect(viewerCreate.statusCode).toBe(403);
+
+    // Admin B registers an independent workspace and cannot see or touch Admin A's songs.
+    const adminBRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register-admin',
+      payload: {
+        name: 'Admin B',
+        email: 'admin-b-songs@cuelia.local',
+        password: 'password-admin-b',
+        workspaceName: 'Spazio B',
+      },
+    });
+    const adminB = adminBRes.json() as { user: { workspaceId: string }; token: string };
+    const headersB = { authorization: `Bearer ${adminB.token}` };
+
+    expect(
+      (await app.inject({ url: `/api/v1/songs?workspaceId=${adminA.user.workspaceId}`, headers: headersB }))
+        .statusCode,
+    ).toBe(403);
+    expect((await app.inject({ url: `/api/v1/songs/${songAId}`, headers: headersB })).statusCode).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/v1/songs/${songAId}/archive`,
+          headers: headersB,
+          payload: { archived: true },
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    // After dual-admin co-sign, Admin B can read Workspace A's song library.
+    const coSign = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workspaces/sharing/co-sign',
+      headers: headersB,
+      payload: {
+        currentAdminPassword: 'password-admin-b',
+        coSigners: [{ email: 'admin-a-songs@cuelia.local', password: 'password-admin-a' }],
+      },
+    });
+    expect(coSign.statusCode).toBe(201);
+
+    const sharedList = await app.inject({
+      url: `/api/v1/songs?workspaceId=${adminA.user.workspaceId}`,
+      headers: headersB,
+    });
+    expect(sharedList.statusCode).toBe(200);
+    expect(sharedList.json().songs).toHaveLength(1);
+    expect(sharedList.json().songs[0].title).toBe('Canto Privato di A');
   });
 });

@@ -43,7 +43,10 @@ export async function buildApp({
   databaseUrl = process.env.DATABASE_URL,
   authSecret = process.env.BETTER_AUTH_SECRET,
   authBaseUrl = process.env.BETTER_AUTH_URL,
-  mediaDir = process.env.MEDIA_DIR ?? (process.env.DATABASE_URL ? resolve('data/media') : ''),
+  mediaDir =
+    process.env.MEDIA_DIR ??
+    process.env.MEDIA_ROOT ??
+    (process.env.DATABASE_URL ? resolve('data/media') : ''),
   autoMigrate = true,
   authService: providedAuthService,
   liveStateRepo: providedLiveStateRepo,
@@ -85,8 +88,14 @@ export async function buildApp({
   const bibleRepo = createBibleRepository(database?.db);
   const liveStateRepo = providedLiveStateRepo ?? createLiveStateRepository(database?.db);
   const liveHub = new LiveHub();
-  const persistedLiveStates = await liveStateRepo.listAll();
-  liveHub.hydrateStates(persistedLiveStates);
+  try {
+    const persistedLiveStates = await liveStateRepo.listAll();
+    liveHub.hydrateStates(persistedLiveStates);
+  } catch (error) {
+    if (logger) {
+      app.log.warn({ err: error }, 'Unable to hydrate initial live state; starting with clean live hub.');
+    }
+  }
 
   if (authService.usesEphemeralSecret && logger) {
     app.log.warn(

@@ -15,6 +15,13 @@
       "when": 1795605372789,
       "tag": "0001_admin_workspaces_and_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795606729439,
+      "tag": "0002_songs_library",
+      "breakpoints": true
     }
   ]
 }

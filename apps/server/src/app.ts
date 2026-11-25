@@ -11,6 +11,8 @@ import {
 import { createDatabase } from './db/client.js';
 import { createAuthService } from './modules/auth/auth-service.js';
 import { registerAuthPlugin } from './modules/auth/auth-plugin.js';
+import { createSongRepository } from './modules/songs/song-repository.js';
+import { registerSongsPlugin } from './modules/songs/songs-plugin.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
@@ -18,6 +20,7 @@ export interface BuildAppOptions {
   databaseUrl?: string;
   authSecret?: string;
   authBaseUrl?: string;
+  autoMigrate?: boolean;
 }
 
 export async function buildApp({
@@ -26,6 +29,7 @@ export async function buildApp({
   databaseUrl = process.env.DATABASE_URL,
   authSecret = process.env.BETTER_AUTH_SECRET,
   authBaseUrl = process.env.BETTER_AUTH_URL,
+  autoMigrate = true,
 }: BuildAppOptions = {}) {
   const app = Fastify({
     logger: logger
@@ -37,11 +41,23 @@ export async function buildApp({
   });
 
   const database = databaseUrl ? createDatabase(databaseUrl) : null;
+  if (database && autoMigrate) {
+    try {
+      const migrated = await database.runMigrations();
+      if (migrated && logger) {
+        app.log.info('PostgreSQL Drizzle migrations verified/applied.');
+      }
+    } catch (error) {
+      await database.close();
+      throw error;
+    }
+  }
   const authService = createAuthService({
     db: database?.db,
     secret: authSecret,
     baseURL: authBaseUrl,
   });
+  const songRepo = createSongRepository(database?.db);
 
   if (authService.usesEphemeralSecret && logger) {
     app.log.warn(
@@ -50,7 +66,7 @@ export async function buildApp({
   }
   if (!database && logger) {
     app.log.warn(
-      'DATABASE_URL is not set: running auth store in memory (configure PostgreSQL for persistent storage).',
+      'DATABASE_URL is not set: running auth and song stores in memory (configure PostgreSQL for persistent storage).',
     );
   }
 
@@ -70,12 +86,13 @@ export async function buildApp({
 
   app.get('/api/v1/info', async () => ({
     name: 'Cuelia',
-    stage: 'auth',
+    stage: 'songs',
     releaseTag: process.env.CUELIA_RELEASE ?? 'development',
     deploymentId: process.env.CUELIA_DEPLOYMENT ?? 'local',
   }));
 
   await registerAuthPlugin(app, authService);
+  await registerSongsPlugin(app, authService, songRepo);
 
   const io = new Server(app.server, {
     transports: ['websocket'],
@@ -161,7 +178,7 @@ export async function buildApp({
           ack?.({ ok: false, error: 'FORBIDDEN_WORKSPACE' });
           return;
         }
-        // Live state commands will be implemented in RF-04/RF-10 after library and schedules.
+        // Live state commands will be implemented in RF-04/RF-10 after schedules.
         ack?.({ ok: false, error: 'LIVE_NOT_IMPLEMENTED', role: session.user.role });
       },
     );

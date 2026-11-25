@@ -4,6 +4,44 @@ Tutte le modifiche rilevanti al progetto vengono documentate in questo file, pas
 
 ---
 
+## [Passo 3] — Libreria dei canti, sezioni strutturate, ricerca e importazione (RF-01) (2026-11-25)
+
+### Database e migrazioni (PostgreSQL + Drizzle ORM)
+- Aggiunta in `apps/server/src/db/schema.ts` la tabella PostgreSQL `song` con isolamento per spazio (`workspace_id` con `ON DELETE CASCADE`), metadati (titolo, autore, lingua del contenuto separata dalla lingua UI, tonalità, copyright, CCLI, note di regia), campi `jsonb` (`tags`, `sections`, `default_order`), testo normalizzato per la ricerca (`search_text`), archiviazione (`archived`), versione per concorrenza ottimistica (`version`) e indici dedicati.
+- Generata la terza migrazione SQL Drizzle in `apps/server/drizzle/0002_songs_library.sql` (con relativi metadata).
+- Estesi i contratti condivisi in `packages/contracts/src/index.ts` con `SONG_SECTION_TYPES`, `SongSection`, `Song`, `SongInput` e `SongImportFormat`.
+
+### Modulo backend `songs` (REST API, ricerca e importazione)
+- Implementato `apps/server/src/modules/songs/` (`song-parser.ts`, `song-repository.ts`, `songs-plugin.ts`) con doppia modalità di persistenza (Drizzle PostgreSQL quando `DATABASE_URL` è configurata, repository in memoria per test e anteprima senza DB):
+  - `GET /api/v1/songs` e `GET /api/v1/songs/:id`: elenco, ricerca Unicode insensibile agli accenti su titolo, testo, autore e tag (`?q=`), filtro per tag (`?tag=`), filtro archiviati (`?includeArchived=true`) e isolamento rigoroso per spazio di lavoro.
+  - `POST /api/v1/songs` e `PATCH /api/v1/songs/:id`: creazione e modifica di canti strutturati con controllo di concorrenza ottimistica (`expectedVersion` → `409 VERSION_CONFLICT` in caso di modifica concorrente).
+  - `POST /api/v1/songs/:id/duplicate` e `PATCH /api/v1/songs/:id/archive`: duplicazione rapida e archiviazione/ripristino senza perdita di dati.
+  - `POST /api/v1/songs/import`: importazione sicura (limite 200 KB e massimo 100 canti, rimozione di dichiarazioni `DOCTYPE`/`ENTITY`) nei formati **OpenLyrics / Quelea XML** (con supporto `<verseOrder>` e `<br/>`), **ChordPro / testo con etichette** (con rimozione automatica degli accordi in linea) e **JSON Cuelia** (singolo o batch).
+- Tutte le operazioni di scrittura richiedono il permesso `library:write` (`admin` e `operator`); gli utenti `remote` e `viewer` restano in sola lettura. Un amministratore non può leggere né modificare i canti di uno spazio non condiviso.
+
+### Interfaccia Web (React + Tailwind + i18n IT/EN)
+- Creato il pannello `apps/web/src/components/SongLibraryPanel.tsx` e il client tipizzato `apps/web/src/lib/songs-api.ts`:
+  - Layout studio a due colonne con ricerca in tempo reale, filtro per tag, filtro archiviati e lista dei canti.
+  - Editor completo per metadati, sezioni strutturate (Strofa, Ritornello, Pre-Chorus, Bridge, Intro, Outro, Tag) e **ordine di esecuzione predefinito** personalizzabile (es. Strofa 1 → Ritornello → Strofa 2 → Ritornello).
+  - Duplicazione, archiviazione/ripristino, **esportazione JSON** e pannello **Importa canti** (da file `.xml`, `.cho`, `.txt`, `.json` o incollando il testo).
+- Aggiornato `apps/web/src/App.tsx` con navigazione a schede (**Libreria canti** | **Spazio e sicurezza**), mantenendo il selettore dello spazio attivo condiviso e la compatibilità completa light/dark.
+- Aggiunte tutte le traduzioni in italiano e inglese in `apps/web/src/i18n.ts`.
+
+### Test e documentazione
+- Aggiornati e ampliati i test Vitest (`apps/server/src/app.test.ts`) su CRUD canti, conflitti di versione, ricerca Unicode, duplicazione, archiviazione, importazione XML/ChordPro/JSON, RBAC e isolamento tra spazi prima/dopo la co-firma.
+- Aggiornati i test Playwright E2E (`tests/e2e/scaffold.spec.ts`) e `apps/server/src/modules/README.md`.
+
+### Infrastruttura, migrazioni automatiche e fix CI E2E
+- Aggiunta l'esecuzione automatica e idempotente delle migrazioni Drizzle all'avvio del server (`apps/server/src/db/client.ts` + `apps/server/src/app.ts`) quando `DATABASE_URL` è presente, includendo `apps/server/drizzle/` nell'immagine runtime di `Dockerfile`: in produzione su Asus/Komodo le tabelle vengono create e aggiornate automaticamente al deploy senza comandi SQL manuali.
+- Aggiornati `deploy/compose.komodo.yaml`, `compose.yaml` e `docs/deploy-komodo.md` con `BETTER_AUTH_SECRET` e `BETTER_AUTH_URL`.
+- Risolta la violazione strict mode di Playwright in `tests/e2e/scaffold.spec.ts` (selettori `exact: true` per evitare ambiguità tra la card sessione e la lista utenti) e allineate le etichette E2E con `apps/web/src/i18n.ts`.
+
+### Note operative per il deploy in produzione (Asus / Komodo)
+- Le migrazioni SQL (`0000`, `0001`, `0002`) ora vengono applicate **automaticamente all'avvio del container**.
+- Nello stack Komodo su Asus, aggiornare il compose con le due righe `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` presenti in `deploy/compose.komodo.yaml` e impostare una chiave casuale di almeno 32 caratteri in `BETTER_AUTH_SECRET` così gli utenti non vengono disconnessi a ogni riavvio.
+
+---
+
 ## [Passo 2.1] — Multi-amministratore con spazi isolati e condivisione a doppio accesso (2026-11-25)
 
 ### Database e migrazioni (PostgreSQL + Drizzle ORM)

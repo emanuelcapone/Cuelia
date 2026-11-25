@@ -1,4 +1,7 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import * as schema from './schema.js';
 
@@ -16,8 +19,17 @@ export function createDatabase(connectionString: string) {
     console.error('Unexpected idle PostgreSQL client error:', error);
   });
 
+  const db = drizzle(pool, { schema });
+
   return {
-    db: drizzle(pool, { schema }),
+    db,
+    runMigrations: async (migrationsFolder = resolve('apps/server/drizzle')) => {
+      if (!existsSync(migrationsFolder)) {
+        return false;
+      }
+      await migrate(db, { migrationsFolder });
+      return true;
+    },
     checkReady: async () => {
       await pool.query('SELECT 1');
     },

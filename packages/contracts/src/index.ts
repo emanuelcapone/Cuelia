@@ -96,6 +96,63 @@ export interface ServerReadyPayload {
   workspaceIds: string[];
 }
 
+export const SONG_SECTION_TYPES = [
+  'verse',
+  'chorus',
+  'pre_chorus',
+  'bridge',
+  'intro',
+  'outro',
+  'tag',
+] as const;
+
+export type SongSectionType = (typeof SONG_SECTION_TYPES)[number];
+
+export function isSongSectionType(value: unknown): value is SongSectionType {
+  return typeof value === 'string' && (SONG_SECTION_TYPES as readonly string[]).includes(value);
+}
+
+export interface SongSection {
+  id: string;
+  type: SongSectionType;
+  label: string;
+  lyrics: string;
+}
+
+export interface Song {
+  id: string;
+  workspaceId: string;
+  title: string;
+  author: string;
+  language: string;
+  musicalKey: string;
+  copyright: string;
+  ccliNumber: string;
+  notes: string;
+  tags: string[];
+  sections: SongSection[];
+  defaultOrder: string[];
+  archived: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SongInput {
+  title: string;
+  author?: string;
+  language?: string;
+  musicalKey?: string;
+  copyright?: string;
+  ccliNumber?: string;
+  notes?: string;
+  tags?: string[];
+  sections: SongSection[];
+  defaultOrder?: string[];
+}
+
+export type SongImportFormat = 'auto' | 'openlyrics_xml' | 'chordpro' | 'json';
+
 export interface Slide {
   id: string;
   text: string;

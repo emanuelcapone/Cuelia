@@ -40,5 +40,6 @@ L'action ripristina l'ambiente precedente e tenta un nuovo deploy se DeployStack
 - Webhook 401: verificare la corrispondenza delle chiavi HMAC, senza stamparle nei log.
 - Timeout in attesa della versione: controllare i log dell'action e dello stack in Komodo.
 - App sana in localhost ma errore pubblico: controllare ingress e connettività del tunnel.
-- Lo scaffold non implementa ancora autenticazione né funzioni di dominio. Il sito espone attualmente solo la pagina iniziale e metadati operativi non sensibili.
+- Le migrazioni PostgreSQL (`apps/server/drizzle/`) vengono applicate automaticamente e in modo idempotente all'avvio del container quando `DATABASE_URL` è configurata.
+- Configurare nello stack Komodo la variabile `BETTER_AUTH_SECRET` (una stringa casuale di almeno 32 caratteri) e mantenere allineato `deploy/compose.komodo.yaml` con il compose operativo in Komodo affinché le sessioni di accesso restino valide anche dopo i riavvii del container.
 

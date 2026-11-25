@@ -1,4 +1,10 @@
-import type { Locale, Permission, UserRole } from '../../../packages/contracts/src/index';
+import type {
+  Locale,
+  Permission,
+  SongImportFormat,
+  SongSectionType,
+  UserRole,
+} from '../../../packages/contracts/src/index';
 
 export interface Messages {
   title: string;
@@ -15,6 +21,8 @@ export interface Messages {
   loading: string;
   signOut: string;
   signedInAs: string;
+  navSongs: string;
+  navAdmin: string;
   bootstrapTitle: string;
   bootstrapDescription: string;
   bootstrapSubmit: string;
@@ -90,6 +98,66 @@ export interface Messages {
   cancel: string;
   youBadge: string;
   noUsers: string;
+  songsHeading: string;
+  songsSearchPlaceholder: string;
+  songsAllTags: string;
+  songsShowArchived: string;
+  songsNewButton: string;
+  songsImportButton: string;
+  songsExportJsonButton: string;
+  songsEmptyTitle: string;
+  songsEmptyDescription: string;
+  songsNoMatches: string;
+  songsSelectPrompt: string;
+  songsCountLabel: string;
+  songsSectionsCount: string;
+  songsArchivedLabel: string;
+  songTitleLabel: string;
+  songAuthorLabel: string;
+  songLanguageLabel: string;
+  songKeyLabel: string;
+  songCcliLabel: string;
+  songCopyrightLabel: string;
+  songTagsLabel: string;
+  songTagsPlaceholder: string;
+  songNotesLabel: string;
+  songSectionsHeading: string;
+  songAddSection: string;
+  songSectionTypeLabel: string;
+  songSectionLabelInput: string;
+  songSectionLyricsLabel: string;
+  songSectionLyricsPlaceholder: string;
+  songAddToOrder: string;
+  songMoveUp: string;
+  songMoveDown: string;
+  songRemoveSection: string;
+  songOrderHeading: string;
+  songOrderDescription: string;
+  songOrderReset: string;
+  songSaveButton: string;
+  songSavingButton: string;
+  songSavedFeedback: string;
+  songUnsavedNotice: string;
+  songConflictError: string;
+  songValidationError: string;
+  songDuplicateButton: string;
+  songDuplicatedFeedback: string;
+  songArchiveButton: string;
+  songRestoreButton: string;
+  songArchivedFeedback: string;
+  songRestoredFeedback: string;
+  songReadOnlyNotice: string;
+  songImportHeading: string;
+  songImportDescription: string;
+  songImportFormatLabel: string;
+  songImportFileLabel: string;
+  songImportContentLabel: string;
+  songImportContentPlaceholder: string;
+  songImportSubmit: string;
+  songImportSuccess: string;
+  songImportError: string;
+  songImportFormats: Record<SongImportFormat, string>;
+  sectionTypes: Record<SongSectionType, string>;
   roles: Record<UserRole, string>;
   roleDescriptions: Record<UserRole, string>;
   permissions: Record<Permission, string>;
@@ -99,7 +167,7 @@ export const messages: Record<Locale, Messages> = {
   it: {
     title: 'Cuelia',
     subtitle: 'Regia multimediale',
-    scaffold: 'Autenticazione, spazi isolati e ruoli attivi.',
+    scaffold: 'Autenticazione, spazi isolati e libreria canti attivi.',
     director: 'Regia',
     main: 'Display principale',
     stage: 'Monitor palco',
@@ -111,6 +179,8 @@ export const messages: Record<Locale, Messages> = {
     loading: 'Verifica sessione in corso…',
     signOut: 'Esci',
     signedInAs: 'Connesso come',
+    navSongs: 'Libreria canti',
+    navAdmin: 'Spazio e sicurezza',
     bootstrapTitle: 'Configurazione iniziale amministratore',
     bootstrapDescription:
       'Crea il primo account amministratore e il suo spazio di lavoro privato. Potrai creare altri amministratori isolati in seguito.',
@@ -192,6 +262,84 @@ export const messages: Record<Locale, Messages> = {
     cancel: 'Annulla',
     youBadge: 'Tu',
     noUsers: 'Nessun utente registrato in questo spazio.',
+    songsHeading: 'Libreria canti',
+    songsSearchPlaceholder: 'Cerca per titolo, testo, autore o tag…',
+    songsAllTags: 'Tutti i tag',
+    songsShowArchived: 'Mostra archiviati',
+    songsNewButton: 'Nuovo canto',
+    songsImportButton: 'Importa',
+    songsExportJsonButton: 'Esporta JSON',
+    songsEmptyTitle: 'Nessun canto in questo spazio',
+    songsEmptyDescription:
+      'Crea il primo canto con sezioni strutturate oppure importa un file OpenLyrics XML, ChordPro o JSON.',
+    songsNoMatches: 'Nessun canto corrisponde ai filtri di ricerca.',
+    songsSelectPrompt: 'Seleziona un canto dalla libreria o creane uno nuovo.',
+    songsCountLabel: 'canti',
+    songsSectionsCount: 'sezioni',
+    songsArchivedLabel: 'Archiviato',
+    songTitleLabel: 'Titolo',
+    songAuthorLabel: 'Autore',
+    songLanguageLabel: 'Lingua contenuto',
+    songKeyLabel: 'Tonalità',
+    songCcliLabel: 'Numero CCLI',
+    songCopyrightLabel: 'Copyright',
+    songTagsLabel: 'Tag (separati da virgola)',
+    songTagsPlaceholder: 'lode, adorazione, pasqua',
+    songNotesLabel: 'Note per la regia',
+    songSectionsHeading: 'Sezioni del canto',
+    songAddSection: 'Aggiungi sezione',
+    songSectionTypeLabel: 'Tipo',
+    songSectionLabelInput: 'Etichetta',
+    songSectionLyricsLabel: 'Testo',
+    songSectionLyricsPlaceholder: 'Scrivi il testo della sezione…',
+    songAddToOrder: '+ In sequenza',
+    songMoveUp: 'Su',
+    songMoveDown: 'Giù',
+    songRemoveSection: 'Rimuovi',
+    songOrderHeading: 'Ordine predefinito delle sezioni',
+    songOrderDescription:
+      'Definisci la sequenza di esecuzione senza duplicare i testi (es. Strofa 1 → Ritornello → Strofa 2 → Ritornello).',
+    songOrderReset: 'Ripristina ordine sezioni',
+    songSaveButton: 'Salva canto',
+    songSavingButton: 'Salvataggio…',
+    songSavedFeedback: 'Canto salvato correttamente.',
+    songUnsavedNotice: 'Modifiche non salvate',
+    songConflictError:
+      'Il canto è stato modificato da un’altra sessione. Ricarica il canto prima di salvare.',
+    songValidationError: 'Inserisci almeno un titolo e una sezione con testo.',
+    songDuplicateButton: 'Duplica',
+    songDuplicatedFeedback: 'Canto duplicato nella libreria.',
+    songArchiveButton: 'Archivia',
+    songRestoreButton: 'Ripristina',
+    songArchivedFeedback: 'Canto archiviato.',
+    songRestoredFeedback: 'Canto ripristinato nella libreria attiva.',
+    songReadOnlyNotice: 'Accesso in sola lettura: puoi consultare e cercare i canti di questo spazio.',
+    songImportHeading: 'Importa canti',
+    songImportDescription:
+      'Carica un file o incolla il testo in formato OpenLyrics / Quelea XML (.xml), ChordPro / testo con etichette (.cho, .txt) o Cuelia JSON (.json).',
+    songImportFormatLabel: 'Formato',
+    songImportFileLabel: 'Carica da file locale',
+    songImportContentLabel: 'Contenuto da importare',
+    songImportContentPlaceholder:
+      '{title: Grazia Sublime}\n{artist: Autore}\n[Strofa 1]\nPrima riga del canto\n\n[Ritornello]\nTesto del ritornello',
+    songImportSubmit: 'Importa nella libreria',
+    songImportSuccess: 'Importazione completata',
+    songImportError: 'Impossibile importare il contenuto. Verifica il formato e riprova.',
+    songImportFormats: {
+      auto: 'Rileva automaticamente',
+      openlyrics_xml: 'OpenLyrics / Quelea XML',
+      chordpro: 'ChordPro / Testo strutturato',
+      json: 'Cuelia JSON',
+    },
+    sectionTypes: {
+      verse: 'Strofa',
+      chorus: 'Ritornello',
+      pre_chorus: 'Pre-Chorus',
+      bridge: 'Bridge',
+      intro: 'Intro',
+      outro: 'Outro',
+      tag: 'Tag',
+    },
     roles: {
       admin: 'Amministratore',
       operator: 'Operatore di regia',
@@ -215,7 +363,7 @@ export const messages: Record<Locale, Messages> = {
   en: {
     title: 'Cuelia',
     subtitle: 'Presentation control',
-    scaffold: 'Authentication, isolated workspaces, and roles are active.',
+    scaffold: 'Authentication, isolated workspaces, and song library are active.',
     director: 'Control room',
     main: 'Main display',
     stage: 'Stage monitor',
@@ -227,6 +375,8 @@ export const messages: Record<Locale, Messages> = {
     loading: 'Checking session…',
     signOut: 'Sign out',
     signedInAs: 'Signed in as',
+    navSongs: 'Song library',
+    navAdmin: 'Workspace & security',
     bootstrapTitle: 'Initial administrator setup',
     bootstrapDescription:
       'Create the first administrator account and its private workspace. Additional isolated administrators can be created later.',
@@ -308,6 +458,84 @@ export const messages: Record<Locale, Messages> = {
     cancel: 'Cancel',
     youBadge: 'You',
     noUsers: 'No users registered in this workspace.',
+    songsHeading: 'Song library',
+    songsSearchPlaceholder: 'Search by title, lyrics, author, or tag…',
+    songsAllTags: 'All tags',
+    songsShowArchived: 'Show archived',
+    songsNewButton: 'New song',
+    songsImportButton: 'Import',
+    songsExportJsonButton: 'Export JSON',
+    songsEmptyTitle: 'No songs in this workspace yet',
+    songsEmptyDescription:
+      'Create your first song with structured sections or import OpenLyrics XML, ChordPro, or JSON files.',
+    songsNoMatches: 'No songs match the current search filters.',
+    songsSelectPrompt: 'Select a song from the library or create a new one.',
+    songsCountLabel: 'songs',
+    songsSectionsCount: 'sections',
+    songsArchivedLabel: 'Archived',
+    songTitleLabel: 'Title',
+    songAuthorLabel: 'Author',
+    songLanguageLabel: 'Content language',
+    songKeyLabel: 'Musical key',
+    songCcliLabel: 'CCLI number',
+    songCopyrightLabel: 'Copyright',
+    songTagsLabel: 'Tags (comma-separated)',
+    songTagsPlaceholder: 'praise, worship, easter',
+    songNotesLabel: 'Control room notes',
+    songSectionsHeading: 'Song sections',
+    songAddSection: 'Add section',
+    songSectionTypeLabel: 'Type',
+    songSectionLabelInput: 'Label',
+    songSectionLyricsLabel: 'Lyrics',
+    songSectionLyricsPlaceholder: 'Enter section lyrics…',
+    songAddToOrder: '+ Add to order',
+    songMoveUp: 'Up',
+    songMoveDown: 'Down',
+    songRemoveSection: 'Remove',
+    songOrderHeading: 'Default section order',
+    songOrderDescription:
+      'Arrange playback sequence without duplicating lyrics (e.g. Verse 1 → Chorus → Verse 2 → Chorus).',
+    songOrderReset: 'Reset to section order',
+    songSaveButton: 'Save song',
+    songSavingButton: 'Saving…',
+    songSavedFeedback: 'Song saved successfully.',
+    songUnsavedNotice: 'Unsaved changes',
+    songConflictError:
+      'This song was updated in another session. Reload it before saving again.',
+    songValidationError: 'Enter a title and at least one section with lyrics.',
+    songDuplicateButton: 'Duplicate',
+    songDuplicatedFeedback: 'Song duplicated in the library.',
+    songArchiveButton: 'Archive',
+    songRestoreButton: 'Restore',
+    songArchivedFeedback: 'Song archived.',
+    songRestoredFeedback: 'Song restored to active library.',
+    songReadOnlyNotice: 'Read-only access: you can browse and search songs in this workspace.',
+    songImportHeading: 'Import songs',
+    songImportDescription:
+      'Upload a local file or paste content in OpenLyrics / Quelea XML (.xml), ChordPro / labeled text (.cho, .txt), or Cuelia JSON (.json).',
+    songImportFormatLabel: 'Format',
+    songImportFileLabel: 'Load from local file',
+    songImportContentLabel: 'Import content',
+    songImportContentPlaceholder:
+      '{title: Amazing Grace}\n{artist: John Newton}\n[Verse 1]\nAmazing grace how sweet the sound\n\n[Chorus]\nMy chains are gone',
+    songImportSubmit: 'Import into library',
+    songImportSuccess: 'Import completed',
+    songImportError: 'Unable to import content. Check formatting and try again.',
+    songImportFormats: {
+      auto: 'Auto-detect',
+      openlyrics_xml: 'OpenLyrics / Quelea XML',
+      chordpro: 'ChordPro / Labeled text',
+      json: 'Cuelia JSON',
+    },
+    sectionTypes: {
+      verse: 'Verse',
+      chorus: 'Chorus',
+      pre_chorus: 'Pre-Chorus',
+      bridge: 'Bridge',
+      intro: 'Intro',
+      outro: 'Outro',
+      tag: 'Tag',
+    },
     roles: {
       admin: 'Administrator',
       operator: 'Control operator',

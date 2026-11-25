@@ -98,7 +98,10 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   // RF-06: Open Temi tab, create a custom theme and verify it is saved.
   await page.getByRole('tab', { name: 'Temi', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Temi grafici' })).toBeVisible();
-  await page.getByRole('button', { name: 'Nuovo tema', exact: true }).click();
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: 'Nuovo tema', exact: true })
+    .click();
   await page.locator('#theme-name').fill('Oro Domenicale');
   await page.getByRole('button', { name: 'Salva tema', exact: true }).click();
   await expect(page.getByText('Tema salvato correttamente.', { exact: true })).toBeVisible();

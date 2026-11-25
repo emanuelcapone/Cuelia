@@ -19,7 +19,9 @@ import type { CueliaDatabase } from '../../db/client.js';
 import { authSchema } from '../../db/schema.js';
 import {
   DrizzleUserRepository,
+  isSyntheticEmail,
   MemoryUserRepository,
+  SYNTHETIC_EMAIL_SUFFIX,
   type MemoryAuthTables,
   type UserRepository,
 } from './user-repository.js';
@@ -34,10 +36,14 @@ export type AdminSignupResult =
   | { ok: true; session: SessionInfo; token: string | null; setCookies: string[] }
   | {
       ok: false;
-      code: 'ALREADY_INITIALIZED' | 'EMAIL_EXISTS' | 'SIGNUP_FAILED';
+      code: 'ALREADY_INITIALIZED' | 'EMAIL_EXISTS' | 'USERNAME_EXISTS' | 'SIGNUP_FAILED';
       status: number;
       message: string;
     };
+
+export type SignInResult =
+  | { ok: true; session: SessionInfo; token: string | null; setCookies: string[] }
+  | { ok: false; code: 'INVALID_CREDENTIALS'; status: number; message: string };
 
 export interface AuthService {
   auth: ReturnType<typeof createBetterAuthInstance>;
@@ -45,35 +51,44 @@ export interface AuthService {
   databaseMode: 'postgres' | 'memory';
   usesEphemeralSecret: boolean;
   getSessionFromHeaders(headers: Headers): Promise<SessionInfo | null>;
+  signInWithIdentifier(input: { identifier: string; password: string }): Promise<SignInResult>;
   bootstrapFirstAdmin(input: {
     name: string;
-    email: string;
+    email?: string | null;
+    username?: string | null;
     password: string;
     locale: Locale;
     workspaceName?: string;
   }): Promise<AdminSignupResult>;
   registerIsolatedAdmin(input: {
     name: string;
-    email: string;
+    email?: string | null;
+    username?: string | null;
     password: string;
     locale: Locale;
     workspaceName?: string;
   }): Promise<AdminSignupResult>;
   createUserInWorkspace(input: {
     name: string;
-    email: string;
+    email?: string | null;
+    username?: string | null;
     password: string;
     role: UserRole;
     locale: Locale;
     workspaceId: string;
   }): Promise<
     | { ok: true; user: AuthUser }
-    | { ok: false; code: 'EMAIL_EXISTS' | 'CREATE_FAILED'; status: number; message: string }
+    | {
+        ok: false;
+        code: 'EMAIL_EXISTS' | 'USERNAME_EXISTS' | 'CREATE_FAILED';
+        status: number;
+        message: string;
+      }
   >;
   coSignShareWorkspaces(input: {
     currentAdmin: AuthUser;
     currentAdminPassword: string;
-    coSigners: Array<{ email: string; password: string }>;
+    coSigners: Array<{ identifier: string; password: string }>;
     groupName: string;
   }): Promise<
     | { ok: true; group: ShareGroupSummary }
@@ -130,6 +145,11 @@ function createBetterAuthInstance(options: {
     },
     user: {
       additionalFields: {
+        username: {
+          type: 'string',
+          required: false,
+          input: true,
+        },
         role: {
           type: 'string',
           required: false,
@@ -159,10 +179,15 @@ function formatAuthUserFromSession(
 ): AuthUser {
   if (persistedUser) return persistedUser;
   const createdAt = rawUser.createdAt;
+  const rawEmail = typeof rawUser.email === 'string' ? rawUser.email : '';
   return {
     id: String(rawUser.id),
     name: String(rawUser.name),
-    email: String(rawUser.email),
+    username:
+      typeof rawUser.username === 'string' && rawUser.username.trim().length > 0
+        ? rawUser.username.trim().toLowerCase()
+        : null,
+    email: rawEmail && !isSyntheticEmail(rawEmail) ? rawEmail : null,
     role: isUserRole(rawUser.role) ? rawUser.role : 'viewer',
     locale: isLocale(rawUser.locale) ? rawUser.locale : 'it',
     workspaceId: typeof rawUser.workspaceId === 'string' ? rawUser.workspaceId : '',
@@ -177,6 +202,16 @@ function formatAuthUserFromSession(
 
 function defaultWorkspaceName(adminName: string, locale: Locale): string {
   return locale === 'en' ? `${adminName} — Workspace` : `Spazio di ${adminName}`;
+}
+
+function resolveInternalEmail(email?: string | null, username?: string | null): string | null {
+  if (email && email.trim().length > 0) {
+    return email.trim().toLowerCase();
+  }
+  if (username && username.trim().length > 0) {
+    return `${username.trim().toLowerCase()}${SYNTHETIC_EMAIL_SUFFIX}`;
+  }
+  return null;
 }
 
 export function createAuthService(options: CreateAuthServiceOptions = {}): AuthService {
@@ -214,7 +249,9 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
   const auth = createBetterAuthInstance({ database, secret, configuredBaseURL });
   let bootstrapLock = false;
 
-  async function ensureUserWorkspace(usr: AuthUser): Promise<{ user: AuthUser; workspace: WorkspaceConfig }> {
+  async function ensureUserWorkspace(
+    usr: AuthUser,
+  ): Promise<{ user: AuthUser; workspace: WorkspaceConfig }> {
     if (usr.workspaceId) {
       const existing = await userRepo.findWorkspaceById(usr.workspaceId);
       if (existing) return { user: usr, workspace: existing };
@@ -247,19 +284,106 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
     }
   }
 
+  async function signInWithIdentifier(input: {
+    identifier: string;
+    password: string;
+  }): Promise<SignInResult> {
+    const authEmail = await userRepo.findAuthEmailByIdentifier(input.identifier);
+    if (!authEmail) {
+      return {
+        ok: false,
+        code: 'INVALID_CREDENTIALS',
+        status: 401,
+        message: 'Invalid credentials.',
+      };
+    }
+
+    const response = await auth.api.signInEmail({
+      body: {
+        email: authEmail,
+        password: input.password,
+      },
+      asResponse: true,
+    });
+
+    const payload = (await response.json().catch(() => null)) as
+      | { user?: { id?: string }; token?: string }
+      | null;
+
+    if (!response.ok || !payload?.user?.id) {
+      return {
+        ok: false,
+        code: 'INVALID_CREDENTIALS',
+        status: 401,
+        message: 'Invalid credentials.',
+      };
+    }
+
+    const persisted = await userRepo.findById(payload.user.id);
+    if (!persisted) {
+      return {
+        ok: false,
+        code: 'INVALID_CREDENTIALS',
+        status: 401,
+        message: 'Invalid credentials.',
+      };
+    }
+
+    const { user, workspace } = await ensureUserWorkspace(persisted);
+    const token = response.headers.get('set-auth-token') ?? payload.token ?? null;
+    const setCookies =
+      typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
+
+    return {
+      ok: true,
+      session: {
+        user,
+        workspace,
+        permissions: getRolePermissions(user.role),
+      },
+      token,
+      setCookies,
+    };
+  }
+
   async function createIsolatedAdminInternal(input: {
     name: string;
-    email: string;
+    email?: string | null;
+    username?: string | null;
     password: string;
     locale: Locale;
     workspaceName?: string;
   }): Promise<AdminSignupResult> {
+    const normalizedUsername = input.username ? input.username.trim().toLowerCase() : null;
+    const internalEmail = resolveInternalEmail(input.email, normalizedUsername);
+    if (!internalEmail) {
+      return {
+        ok: false,
+        code: 'SIGNUP_FAILED',
+        status: 400,
+        message: 'Either username or email is required.',
+      };
+    }
+
+    if (normalizedUsername) {
+      const existingByUsername = await userRepo.findByUsername(normalizedUsername);
+      if (existingByUsername) {
+        return {
+          ok: false,
+          code: 'USERNAME_EXISTS',
+          status: 409,
+          message: 'Username is already in use.',
+        };
+      }
+    }
+
     const response = await auth.api.signUpEmail({
       body: {
         name: input.name,
-        email: input.email,
+        email: internalEmail,
         password: input.password,
         locale: input.locale,
+        ...(normalizedUsername ? { username: normalizedUsername } : {}),
       },
       asResponse: true,
     });
@@ -275,7 +399,11 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
         payload?.code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL';
       return {
         ok: false,
-        code: isConflict ? 'EMAIL_EXISTS' : 'SIGNUP_FAILED',
+        code: isConflict
+          ? input.email
+            ? 'EMAIL_EXISTS'
+            : 'USERNAME_EXISTS'
+          : 'SIGNUP_FAILED',
         status: isConflict ? 409 : response.status >= 400 ? response.status : 400,
         message: payload?.message ?? 'Unable to create administrator account.',
       };
@@ -290,6 +418,7 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
       payload.user.id,
       'admin',
       createdWorkspace.id,
+      normalizedUsername,
     );
 
     if (!promoted) {
@@ -319,7 +448,8 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
 
   async function bootstrapFirstAdmin(input: {
     name: string;
-    email: string;
+    email?: string | null;
+    username?: string | null;
     password: string;
     locale: Locale;
     workspaceName?: string;
@@ -352,7 +482,8 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
 
   async function registerIsolatedAdmin(input: {
     name: string;
-    email: string;
+    email?: string | null;
+    username?: string | null;
     password: string;
     locale: Locale;
     workspaceName?: string;
@@ -362,18 +493,43 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
 
   async function createUserInWorkspace(input: {
     name: string;
-    email: string;
+    email?: string | null;
+    username?: string | null;
     password: string;
     role: UserRole;
     locale: Locale;
     workspaceId: string;
   }) {
+    const normalizedUsername = input.username ? input.username.trim().toLowerCase() : null;
+    const internalEmail = resolveInternalEmail(input.email, normalizedUsername);
+    if (!internalEmail) {
+      return {
+        ok: false as const,
+        code: 'CREATE_FAILED' as const,
+        status: 400,
+        message: 'Either username or email is required.',
+      };
+    }
+
+    if (normalizedUsername) {
+      const existingByUsername = await userRepo.findByUsername(normalizedUsername);
+      if (existingByUsername) {
+        return {
+          ok: false as const,
+          code: 'USERNAME_EXISTS' as const,
+          status: 409,
+          message: 'Username is already in use.',
+        };
+      }
+    }
+
     const response = await auth.api.signUpEmail({
       body: {
         name: input.name,
-        email: input.email,
+        email: internalEmail,
         password: input.password,
         locale: input.locale,
+        ...(normalizedUsername ? { username: normalizedUsername } : {}),
       },
       asResponse: true,
     });
@@ -389,7 +545,11 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
         payload?.code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL';
       return {
         ok: false as const,
-        code: isConflict ? ('EMAIL_EXISTS' as const) : ('CREATE_FAILED' as const),
+        code: isConflict
+          ? input.email
+            ? ('EMAIL_EXISTS' as const)
+            : ('USERNAME_EXISTS' as const)
+          : ('CREATE_FAILED' as const),
         status: isConflict ? 409 : 400,
         message: payload?.message ?? 'Unable to create user.',
       };
@@ -399,6 +559,7 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
       payload.user.id,
       input.role,
       input.workspaceId,
+      normalizedUsername,
     );
 
     if (!updated) {
@@ -426,7 +587,7 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
   async function coSignShareWorkspaces(input: {
     currentAdmin: AuthUser;
     currentAdminPassword: string;
-    coSigners: Array<{ email: string; password: string }>;
+    coSigners: Array<{ identifier: string; password: string }>;
     groupName: string;
   }) {
     const ownValid = await verifyAdminPassword(input.currentAdmin.id, input.currentAdminPassword);
@@ -445,8 +606,8 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
     ];
 
     for (const signer of input.coSigners) {
-      const normalizedEmail = signer.email.trim().toLowerCase();
-      if (normalizedEmail === input.currentAdmin.email.toLowerCase()) {
+      const candidate = await userRepo.findByIdentifier(signer.identifier);
+      if (candidate && candidate.id === input.currentAdmin.id) {
         return {
           ok: false as const,
           code: 'INVALID_COSIGNER' as const,
@@ -455,7 +616,6 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
         };
       }
 
-      const candidate = await userRepo.findByEmail(normalizedEmail);
       if (!candidate || candidate.role !== 'admin' || !candidate.workspaceId) {
         return {
           ok: false as const,
@@ -505,6 +665,7 @@ export function createAuthService(options: CreateAuthServiceOptions = {}): AuthS
     databaseMode,
     usesEphemeralSecret,
     getSessionFromHeaders,
+    signInWithIdentifier,
     bootstrapFirstAdmin,
     registerIsolatedAdmin,
     createUserInWorkspace,

@@ -34,14 +34,28 @@ export interface WorkspaceConfigPatch {
   sessionNote?: string;
 }
 
+export const SYNTHETIC_EMAIL_SUFFIX = '@users.cuelia.local';
+
+export function isSyntheticEmail(email: string): boolean {
+  return email.toLowerCase().endsWith(SYNTHETIC_EMAIL_SUFFIX);
+}
+
 export interface UserRepository {
   countUsers(): Promise<number>;
   countAdminsInWorkspace(workspaceId: string): Promise<number>;
   findById(id: string): Promise<AuthUser | null>;
   findByEmail(email: string): Promise<AuthUser | null>;
+  findByUsername(username: string): Promise<AuthUser | null>;
+  findByIdentifier(identifier: string): Promise<AuthUser | null>;
+  findAuthEmailByIdentifier(identifier: string): Promise<string | null>;
   getCredentialPasswordHash(userId: string): Promise<string | null>;
   listUsersByWorkspace(workspaceId: string): Promise<AuthUser[]>;
-  assignRoleAndWorkspace(id: string, role: UserRole, workspaceId: string): Promise<AuthUser | null>;
+  assignRoleAndWorkspace(
+    id: string,
+    role: UserRole,
+    workspaceId: string,
+    username?: string | null,
+  ): Promise<AuthUser | null>;
   updateRole(id: string, role: UserRole): Promise<AuthUser | null>;
   updateLocale(id: string, locale: Locale): Promise<AuthUser | null>;
   deleteUser(id: string): Promise<boolean>;
@@ -70,16 +84,25 @@ function toIsoString(value: unknown): string {
 function normalizeUserRow(row: {
   id: unknown;
   name: unknown;
+  username?: unknown;
   email: unknown;
   role: unknown;
   locale: unknown;
   workspaceId: unknown;
   createdAt: unknown;
 }): AuthUser {
+  const rawEmail = typeof row.email === 'string' ? row.email : '';
+  const publicEmail = rawEmail && !isSyntheticEmail(rawEmail) ? rawEmail : null;
+  const username =
+    typeof row.username === 'string' && row.username.trim().length > 0
+      ? row.username.trim().toLowerCase()
+      : null;
+
   return {
     id: String(row.id),
     name: String(row.name),
-    email: String(row.email),
+    username,
+    email: publicEmail,
     role: isUserRole(row.role) ? row.role : 'viewer',
     locale: isLocale(row.locale) ? row.locale : 'it',
     workspaceId: typeof row.workspaceId === 'string' ? row.workspaceId : '',
@@ -130,6 +153,7 @@ export class DrizzleUserRepository implements UserRepository {
       .select({
         id: user.id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
         locale: user.locale,
@@ -147,6 +171,7 @@ export class DrizzleUserRepository implements UserRepository {
       .select({
         id: user.id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
         locale: user.locale,
@@ -154,9 +179,48 @@ export class DrizzleUserRepository implements UserRepository {
         createdAt: user.createdAt,
       })
       .from(user)
-      .where(eq(user.email, email.toLowerCase()))
+      .where(eq(user.email, email.trim().toLowerCase()))
       .limit(1);
     return rows[0] ? normalizeUserRow(rows[0]) : null;
+  }
+
+  async findByUsername(username: string): Promise<AuthUser | null> {
+    const normalized = username.trim().toLowerCase();
+    const rows = await this.db
+      .select({
+        id: user.id,
+        name: user.name,
+        username: user.username,
+        email: user.email,
+        role: user.role,
+        locale: user.locale,
+        workspaceId: user.workspaceId,
+        createdAt: user.createdAt,
+      })
+      .from(user)
+      .where(eq(user.username, normalized))
+      .limit(1);
+    return rows[0] ? normalizeUserRow(rows[0]) : null;
+  }
+
+  async findByIdentifier(identifier: string): Promise<AuthUser | null> {
+    const normalized = identifier.trim().toLowerCase().replace(/^@/, '');
+    if (!normalized) return null;
+    if (normalized.includes('@')) {
+      return this.findByEmail(normalized);
+    }
+    return this.findByUsername(normalized);
+  }
+
+  async findAuthEmailByIdentifier(identifier: string): Promise<string | null> {
+    const normalized = identifier.trim().toLowerCase().replace(/^@/, '');
+    if (!normalized) return null;
+    const rows = await this.db
+      .select({ email: user.email })
+      .from(user)
+      .where(normalized.includes('@') ? eq(user.email, normalized) : eq(user.username, normalized))
+      .limit(1);
+    return rows[0]?.email ?? null;
   }
 
   async getCredentialPasswordHash(userId: string): Promise<string | null> {
@@ -173,6 +237,7 @@ export class DrizzleUserRepository implements UserRepository {
       .select({
         id: user.id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
         locale: user.locale,
@@ -189,14 +254,20 @@ export class DrizzleUserRepository implements UserRepository {
     id: string,
     role: UserRole,
     workspaceId: string,
+    username?: string | null,
   ): Promise<AuthUser | null> {
+    const patch: Record<string, unknown> = { role, workspaceId, updatedAt: new Date() };
+    if (username !== undefined) {
+      patch.username = username ? username.trim().toLowerCase() : null;
+    }
     const rows = await this.db
       .update(user)
-      .set({ role, workspaceId, updatedAt: new Date() })
+      .set(patch)
       .where(eq(user.id, id))
       .returning({
         id: user.id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
         locale: user.locale,
@@ -214,6 +285,7 @@ export class DrizzleUserRepository implements UserRepository {
       .returning({
         id: user.id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
         locale: user.locale,
@@ -231,6 +303,7 @@ export class DrizzleUserRepository implements UserRepository {
       .returning({
         id: user.id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
         locale: user.locale,
@@ -486,6 +559,7 @@ export class MemoryUserRepository implements UserRepository {
     return normalizeUserRow({
       id: row.id,
       name: row.name,
+      username: row.username,
       email: row.email,
       role: row.role,
       locale: row.locale,
@@ -495,12 +569,42 @@ export class MemoryUserRepository implements UserRepository {
   }
 
   async findByEmail(email: string): Promise<AuthUser | null> {
-    const normalized = email.toLowerCase();
+    const normalized = email.trim().toLowerCase();
     const row = this.tables.user.find(
       (entry) => typeof entry.email === 'string' && entry.email.toLowerCase() === normalized,
     );
     if (!row) return null;
     return this.findById(String(row.id));
+  }
+
+  async findByUsername(username: string): Promise<AuthUser | null> {
+    const normalized = username.trim().toLowerCase();
+    const row = this.tables.user.find(
+      (entry) =>
+        typeof entry.username === 'string' && entry.username.toLowerCase() === normalized,
+    );
+    if (!row) return null;
+    return this.findById(String(row.id));
+  }
+
+  async findByIdentifier(identifier: string): Promise<AuthUser | null> {
+    const normalized = identifier.trim().toLowerCase().replace(/^@/, '');
+    if (!normalized) return null;
+    if (normalized.includes('@')) {
+      return this.findByEmail(normalized);
+    }
+    return this.findByUsername(normalized);
+  }
+
+  async findAuthEmailByIdentifier(identifier: string): Promise<string | null> {
+    const normalized = identifier.trim().toLowerCase().replace(/^@/, '');
+    if (!normalized) return null;
+    const row = this.tables.user.find((entry) =>
+      normalized.includes('@')
+        ? typeof entry.email === 'string' && entry.email.toLowerCase() === normalized
+        : typeof entry.username === 'string' && entry.username.toLowerCase() === normalized,
+    );
+    return typeof row?.email === 'string' ? row.email : null;
   }
 
   async getCredentialPasswordHash(userId: string): Promise<string | null> {
@@ -518,6 +622,7 @@ export class MemoryUserRepository implements UserRepository {
         normalizeUserRow({
           id: row.id,
           name: row.name,
+          username: row.username,
           email: row.email,
           role: row.role,
           locale: row.locale,
@@ -531,11 +636,15 @@ export class MemoryUserRepository implements UserRepository {
     id: string,
     role: UserRole,
     workspaceId: string,
+    username?: string | null,
   ): Promise<AuthUser | null> {
     const row = this.tables.user.find((entry) => entry.id === id);
     if (!row) return null;
     row.role = role;
     row.workspaceId = workspaceId;
+    if (username !== undefined) {
+      row.username = username ? username.trim().toLowerCase() : null;
+    }
     row.updatedAt = new Date();
     return this.findById(id);
   }

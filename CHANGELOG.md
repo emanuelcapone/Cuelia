@@ -4,6 +4,123 @@ Tutte le modifiche rilevanti al progetto vengono documentate in questo file, pas
 
 ---
 
+## [Passo 7] — Controllo remoto mobile/tablet, Persistenza stato live e Backup spazio (RF-09, RF-10, RNF-08 — Completamento MVP) (2026-11-25)
+
+### Persistenza stato live al riavvio (`RF-10`, Criterio MVP #9)
+- Aggiunta in `apps/server/src/db/schema.ts` la tabella PostgreSQL `live_state` legata allo spazio di lavoro (con cancellazione a cascata) e generata la migrazione `apps/server/drizzle/0005_live_state_persistence.sql`, applicata automaticamente all'avvio del server.
+- Creato `apps/server/src/modules/live/live-state-repository.ts` (`DrizzleLiveStateRepository` e `MemoryLiveStateRepository`) e aggiornati `live-hub.ts`, `live-plugin.ts` e `app.ts`: ogni variazione dello stato in onda (scaletta, slide, modalità di uscita, tema attivo e messaggio palco) viene salvata su database e ripristinata automaticamente al riavvio del server/container, così i display riconnessi riprendono esattamente dall'ultima slide.
+
+### Controllo remoto ottimizzato per mobile e tablet (`RF-09`)
+- Creato il pannello touch-first `apps/web/src/components/RemoteControlPanel.tsx`, accessibile sia dalla nuova scheda **Telecomando** (scheda predefinita per il ruolo `Operatore remoto`) sia tramite la rotta dedicata **`/remote`** (salvabile nei preferiti del telefono o tablet, con schermata di accesso integrata).
+- Controlli progettati per l'uso con una mano in sala o sul palco: pulsanti touch grandi per `Precedente` / `Successiva`, navigazione con gesture di scorrimento orizzontale (swipe) sulla slide corrente, **Blocca tocco / Sblocca comandi** contro tocchi accidentali (`RNF-06`), passaggio rapido tra elementi della scaletta (`Elemento prec.` / `Elemento succ.` ed elenco scaletta tappabile), salto diretto alle slide, modalità uscita (`In onda`, `Nero`, `Pulisci testo`, `Logo`, `Interrompi Live`), selettore **Tema attivo** e invio rapido di avvisi al **Monitor palco**.
+- Applicato lato server il controllo dell'opzione di spazio `Consenti controllo remoto` (`allowRemoteControl`): quando l'amministratore la disattiva, gli utenti con ruolo `remote` non possono inviare comandi di proiezione (`REMOTE_CONTROL_DISABLED`), mentre amministratori e operatori di regia mantengono il pieno controllo.
+- Aggiunti nella sezione uscite della **Regia live** (`LiveControlPanel.tsx`) i pulsanti rapidi **Apri Telecomando (`/remote`)** e **Copia URL Telecomando**.
+
+### Backup e ripristino spazio di lavoro (`RNF-08`)
+- Creato il modulo backend `apps/server/src/modules/backup/backup-plugin.ts` con gli endpoint riservati agli amministratori dello spazio (`users:manage`):
+  - `GET /api/v1/workspaces/:id/backup`: esporta in un unico file JSON canti, scalette, temi e impostazioni dello spazio, senza mai includere password, token o credenziali utente.
+  - `POST /api/v1/workspaces/:id/backup/restore`: valida ogni canto, scaletta e tema del file prima del ripristino e rimuove eventuali riferimenti a immagini/temi appartenenti a spazi diversi.
+- Creato il pannello `apps/web/src/components/WorkspaceBackupPanel.tsx` nella scheda **Spazio e sicurezza** (visibile solo agli amministratori) con download diretto del backup JSON e ripristino da file locale con riepilogo dettagliato.
+- Aggiornato `stage: 'mvp'` su `/api/v1/info`, aggiunte tutte le traduzioni italiano/inglese (`apps/web/src/i18n.ts`), estesi i test di integrazione Vitest (`apps/server/src/app.test.ts`), i test E2E Playwright (`tests/e2e/scaffold.spec.ts`) e `apps/server/src/modules/README.md`.
+
+### Note operative per il deploy in produzione (Asus / Komodo)
+- Al prossimo deploy il server applicherà automaticamente la migrazione SQL `0005_live_state_persistence.sql` sul database PostgreSQL (nessuna azione manuale richiesta; il volume persistente `media:/app/data/media` è già configurato in `deploy/compose.komodo.yaml`).
+
+---
+
+## [Passo 6] — Temi grafici, Bibbia offline e Libreria immagini (RF-06, RF-07, RF-08) (2026-11-25)
+
+### Schema database e migrazione SQL
+- Aggiunte in `apps/server/src/db/schema.ts` le tabelle PostgreSQL isolate per spazio di lavoro: `theme`, `bible_translation` e `media_asset` (con cancellazione a cascata legata allo spazio).
+- Riallineato il registro migrazioni Drizzle (`apps/server/drizzle/meta/_journal.json`, includendo la voce mancante per `0003_username_and_schedules`) e generata la migrazione `apps/server/drizzle/0004_themes_bible_media.sql`, applicata automaticamente all'avvio del server.
+
+### Temi grafici riutilizzabili (`RF-06`)
+- Estesi i contratti condivisi (`packages/contracts/src/index.ts`) con `PresentationTheme`, `ThemeOutputStyle`, `DEFAULT_MAIN_THEME_STYLE`, `DEFAULT_STAGE_THEME_STYLE` e comando live `set_theme`.
+- Creato il modulo backend `apps/server/src/modules/themes/` (`theme-validator.ts`, `theme-repository.ts`, `themes-plugin.ts`) con CRUD completo, concorrenza ottimistica (`version`), impostazione tema predefinito (`POST /api/v1/themes/:id/default`) e verifica di proprietà delle immagini di sfondo nello stesso spazio.
+- Creato il pannello web `apps/web/src/components/ThemesPanel.tsx` (nuova scheda **Temi** in `App.tsx`) con editor separato e anteprima 16:9 side-by-side per **Display principale** e **Monitor palco** (sfondo pieno, sfumatura o immagine dalla libreria con velo scuro di leggibilità, font, scala testo, interlinea, colori, allineamento, margini, ombra, etichetta sezione e visibilità riferimento).
+- Integrato il selettore **Tema attivo** in diretta nella **Regia live** (`LiveControlPanel.tsx`), il selettore **Tema elemento** (override per singolo elemento) nelle **Scalette** (`SchedulesPanel.tsx`) e il rendering completo dei temi separati su `OutputRenderer.tsx` (Display principale e Monitor palco).
+
+### Bibbia offline (`RF-07`)
+- Creato il modulo backend `apps/server/src/modules/bible/` (`built-in-bibles.ts`, `bible-parser.ts`, `bible-repository.ts`, `bible-plugin.ts`):
+  - Selezioni bibliche di pubblico dominio integrate e subito disponibili offline: **Riveduta 1927 (`RIV`, Italiano)** e **World English Bible (`WEB`, English)**.
+  - Importazione di traduzioni bibliche personalizzate isolate per spazio nei formati **JSON Cuelia**, **Zefania XML** e **OSIS XML** (con sanificazione sicura XML).
+  - Ricerca immediata per riferimento umano (es. `Giovanni 3:16-18`, `Salmi 23`), navigazione libro/capitolo/intervallo versetti e ricerca testuale Unicode senza dipendenze cloud.
+- Creato il pannello web `apps/web/src/components/BiblePanel.tsx` (nuova scheda **Bibbia** in `App.tsx`) con anteprima slide per gruppo di versetti, **Invia Live** immediato, aggiunta diretta a una scaletta esistente e pannello di importazione traduzioni.
+
+### Libreria immagini e proiezione media (`RF-08`)
+- Creato il modulo backend `apps/server/src/modules/media/` (`media-storage.ts`, `media-repository.ts`, `media-plugin.ts`):
+  - Astrazione `LocalMediaStorage` (su disco locale, configurabile tramite `MEDIA_DIR`) e `MemoryMediaStorage` (in memoria per test), predisposta per storage S3-compatible.
+  - Caricamento immagini raster (PNG, JPEG, WebP, GIF fino a 8 MB) con verifica dei byte reali del file (blocco di file falsificati o SVG), estrazione dimensioni e servizio dei file confinato allo spazio di lavoro con intestazione `X-Content-Type-Options: nosniff`.
+- Creato il pannello web `apps/web/src/components/MediaPanel.tsx` (nuova scheda **Immagini** in `App.tsx`) con caricamento file, modalità di adattamento schermo senza distorsioni (`contain`, `cover`, `fill`), galleria filtrabile, **Invia Live** immediato, aggiunta alle scalette e riutilizzo come sfondo nei **Temi**.
+- Aggiornati `SchedulesPanel.tsx`, `SlidePreviewStage.tsx`, `LiveControlPanel.tsx` e `OutputRenderer.tsx` per l'anteprima e la proiezione a pieno schermo delle immagini.
+- Aggiornato `stage: 'media'` su `/api/v1/info`, traduzioni IT/EN (`apps/web/src/i18n.ts`), test Vitest (`apps/server/src/app.test.ts`), test E2E Playwright (`tests/e2e/scaffold.spec.ts`) e `apps/server/src/modules/README.md`.
+
+### Note operative per il deploy in produzione (Asus / Komodo)
+- Al prossimo deploy il server applicherà automaticamente la migrazione SQL `0004_themes_bible_media.sql` sul database PostgreSQL (e le tabelle precedenti già presenti vengono riconosciute senza perdite).
+- Per conservare le immagini caricate tra un riavvio e l'altro del container Docker, assicurarsi che la cartella `MEDIA_DIR` (predefinita `storage/media`) sia montata su un volume persistente in Komodo.
+
+---
+
+## [Passo 5] — Regia live (Preview/Live) e Uscite multischermo sincronizzate (RF-04, RF-05, RF-10) (2026-11-25)
+
+### Contratti condivisi e stato Live autorevole (`RF-10`)
+- Estesi i contratti condivisi in `packages/contracts/src/index.ts` con `LIVE_OUTPUT_MODES` (`normal`, `black`, `clear`, `logo`), `LiveOutputMode`, `ConnectedDisplay`, `LiveStateSnapshot`, `LiveCommandAction`, `LiveCommandPayload` e `LiveCommandAck`.
+- Creato il modulo backend `apps/server/src/modules/live/`:
+  - `live-hub.ts`: stato di proiezione autorevole lato server per singolo spazio di lavoro con versione monotonica, gestione di tutti i comandi live (`go_live`, `next`, `prev`, `goto`, `set_mode`, `set_stage_message`, `clear_live`, `assign_display_profile`) e registro dei display connessi (`DisplayRegistry`).
+  - `live-plugin.ts`: endpoint autenticato `GET /api/v1/live/state?workspaceId=...` e gestione Socket.IO con sincronizzazione immediata verso regia e display, verifica del permesso `live:control` (`admin`, `operator`, `remote`) e rivalidazione degli spazi accessibili a ogni comando (così la revoca di una condivisione ha effetto immediato).
+  - I display si collegano in sola lettura al proprio spazio tramite URL dedicato (`/display/main?workspace=...` o `/display/stage?workspace=...`), senza poter inviare comandi di regia e restando completamente isolati dagli altri spazi.
+- Collegato `LiveHub` in `apps/server/src/app.ts` e aggiornato `stage: 'live'` su `/api/v1/info`.
+
+### Console di Regia live (`RF-04`)
+- Creato il componente `apps/web/src/components/LiveControlPanel.tsx` e aggiunta la scheda **Regia live** in `apps/web/src/App.tsx` (scheda predefinita all'accesso per il ruolo `remote`):
+  - **Preview e Live indipendenti**: selezione della scaletta attiva o ricerca rapida di un canto dalla libreria per prepararlo in Preview senza interrompere ciò che è in onda.
+  - **Comandi rapidi di proiezione**: `Invia Live`, `Interrompi Live`, `Precedente` / `Successiva`, salto diretto a qualsiasi slide, riquadro `Prossima slide`, modalità uscita (`In onda`, `Nero`, `Pulisci testo`, `Logo`) e invio avvisi testuali in tempo reale al **Monitor palco**.
+  - **Scorciatoie da tastiera configurabili** (salvate in `localStorage`, disabilitate automaticamente mentre si scrive nei campi di testo).
+  - **Gestione uscite e display connessi**: elenco live dei monitor collegati con selettore per cambiare da remoto il profilo (`Display principale` ↔ `Monitor palco`), link diretti di apertura e pulsanti di copia rapida degli URL (pronti anche per OBS Browser Source).
+
+### Uscite multischermo sincronizzate e resilienza offline (`RF-05`, `RNF-02`)
+- Aggiornato `apps/web/src/renderer/OutputRenderer.tsx` con due layout distinti:
+  - **Display principale (`main`)**: proiezione pulita a pieno schermo su sfondo nero, senza elementi di interfaccia, con supporto a modalità `In onda`, `Nero`, `Pulisci testo`, `Logo` e regole di impaginazione slide.
+  - **Monitor palco (`stage`)**: barra superiore con titolo, sottotitolo, stato dell'uscita principale, contatore slide e orologio live; banner di avviso regia; slide corrente in evidenza; riquadro inferiore **Prossima slide** per musicisti e relatori.
+- Creato `apps/web/src/renderer/DisplayPage.tsx` per le rotte `/display/main` e `/display/stage`:
+  - Mantenimento dell'ultima slide valida in caso di breve disconnessione (`sessionStorage`, senza mai oscurare lo schermo) e risincronizzazione automatica al ripristino della connessione.
+  - Pulsante a comparsa e doppio clic per attivare/disattivare la modalità **Schermo intero**.
+- Aggiornate traduzioni IT/EN (`apps/web/src/i18n.ts`), test Vitest (`apps/server/src/app.test.ts`), test Playwright E2E (`tests/e2e/scaffold.spec.ts`) e `apps/server/src/modules/README.md`.
+
+### Note operative per il deploy in produzione (Asus / Komodo)
+- Nessuna nuova migrazione SQL richiesta per questo passo: lo stato live e il registro dei display connessi sono gestiti in tempo reale lato server.
+
+---
+
+## [Passo 4] — Accesso con username (email opzionale), Editor slide e Gestione scalette (RF-02, RF-03) (2026-11-25)
+
+### Accesso con username ed email opzionale
+- Aggiunta la colonna `username` (univoca e opzionale) nella tabella `user` (`apps/server/src/db/schema.ts`) e generata la quarta migrazione SQL Drizzle in `apps/server/drizzle/0003_username_and_schedules.sql` (applicata automaticamente all'avvio del server).
+- Estesi i contratti condivisi (`packages/contracts/src/index.ts`) con `AuthUser.username`, `AuthUser.email: string | null` e helper `formatUserIdentifier`.
+- Aggiornato il modulo backend `auth` (`user-repository.ts`, `auth-service.ts`, `auth-plugin.ts`):
+  - Creazione amministratore iniziale, nuovo amministratore isolato e utenti di spazio con **solo username**, **solo email** oppure **entrambi** (se l'email è omessa, viene gestito un identificatore interno mai esposto nell'interfaccia).
+  - Nuovo endpoint `POST /api/v1/auth/sign-in` che accetta **email o username** + password senza rivelare quali account esistono.
+  - Condivisione a doppio accesso (`POST /api/v1/workspaces/sharing/co-sign`) aggiornata per accettare anche lo **username** degli amministratori partner.
+- Aggiornati i form web (`AuthForms.tsx`, `UserManagementPanel.tsx`, `WorkspaceSharingPanel.tsx`, `App.tsx`, `auth-api.ts`) con campo Username, campo Email opzionale e accesso tramite Email o Username.
+
+### Editor slide e Gestione scalette (`RF-02`, `RF-03`)
+- Aggiunti i contratti condivisi e i generatori deterministici in `packages/contracts/src/index.ts`: `SlideLayoutConfig`, `DEFAULT_SLIDE_LAYOUT`, `generateSongSlides`, `generateCustomSlides`, `generateScheduleItemSlides`, `Schedule`, `ScheduleItem` e `ScheduleSongSnapshot`.
+  - Supporto alle **interruzioni slide manuali (`---`)**, divisione su righe vuote, limite righe massime per slide (`maxLinesPerSlide`), allineamento, dimensione testo, etichetta sezione e tutto maiuscolo.
+- Aggiunta in `apps/server/src/db/schema.ts` la tabella PostgreSQL `schedule` (isolata per `workspace_id`, con `items` in `jsonb`, archiviazione e concorrenza ottimistica `version`).
+- Implementato il modulo backend `apps/server/src/modules/schedules/` (`schedule-validator.ts`, `schedule-repository.ts`, `schedules-plugin.ts`) con persistenza Drizzle PostgreSQL e in-memory:
+  - `GET /api/v1/schedules`, `GET /api/v1/schedules/:id`, `POST /api/v1/schedules`, `PATCH /api/v1/schedules/:id` (con controllo `expectedVersion` → `409 VERSION_CONFLICT`), `POST /api/v1/schedules/:id/duplicate` e `PATCH /api/v1/schedules/:id/archive`.
+  - Protetto con permesso RBAC `schedule:write` (`admin` e `operator`) e isolamento rigoroso per spazio di lavoro.
+- Creati i componenti frontend `SlidePreviewStage.tsx` (anteprima proiezione 16:9 scura con navigazione slide e griglia miniature) e `SchedulesPanel.tsx` (nuova scheda **Scalette e slide** in `App.tsx`):
+  - Creazione, ricerca, duplicazione e archiviazione scalette; riordino elementi tramite drag-and-drop e pulsanti accessibili Su/Giù.
+  - Aggiunta canti dalla libreria, slide personalizzate/avvisi e passi biblici testuali.
+  - **Copia locale del canto nella scaletta**: ogni canto inserito in scaletta conserva una propria copia modificabile (testo, interruzioni `---`, impaginazione e ordine delle sezioni) senza alterare il canto originale in libreria, con pulsante rapido per ripristinarlo dalla libreria.
+- Aggiornate traduzioni IT/EN (`apps/web/src/i18n.ts`), test Vitest (`apps/server/src/app.test.ts`), test Playwright E2E (`tests/e2e/scaffold.spec.ts`) e `apps/server/src/modules/README.md`.
+
+### Note operative per il deploy in produzione (Asus / Komodo)
+- La nuova migrazione `0003_username_and_schedules.sql` viene eseguita **automaticamente all'avvio del container** senza passaggi manuali.
+
+---
+
 ## [Passo 3] — Libreria dei canti, sezioni strutturate, ricerca e importazione (RF-01) (2026-11-25)
 
 ### Database e migrazioni (PostgreSQL + Drizzle ORM)

@@ -99,7 +99,8 @@ export async function fetchCurrentSession(): Promise<SessionInfo | null> {
 
 export async function bootstrapAdmin(input: {
   name: string;
-  email: string;
+  email?: string;
+  username?: string;
   password: string;
   locale: Locale;
   workspaceName?: string;
@@ -119,7 +120,8 @@ export async function bootstrapAdmin(input: {
 
 export async function registerIsolatedAdmin(input: {
   name: string;
-  email: string;
+  email?: string;
+  username?: string;
   password: string;
   locale: Locale;
   workspaceName?: string;
@@ -137,22 +139,21 @@ export async function registerIsolatedAdmin(input: {
   return { user: data.user, workspace: data.workspace, permissions: data.permissions };
 }
 
-export async function signInWithEmail(input: {
-  email: string;
+export async function signInWithIdentifier(input: {
+  identifier: string;
   password: string;
 }): Promise<SessionInfo> {
-  const { data } = await apiFetch<{ token?: string }>('/api/auth/sign-in/email', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
-  if (data?.token) {
+  const { data } = await apiFetch<SessionInfo & { token?: string | null }>(
+    '/api/v1/auth/sign-in',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  if (data.token) {
     inMemoryToken = data.token;
   }
-  const session = await fetchCurrentSession();
-  if (!session) {
-    throw new ApiError(401, 'UNAUTHORIZED');
-  }
-  return session;
+  return { user: data.user, workspace: data.workspace, permissions: data.permissions };
 }
 
 export async function signOut(): Promise<void> {
@@ -212,7 +213,7 @@ export async function fetchWorkspaceSharing(): Promise<{
 
 export async function coSignShareWorkspaces(input: {
   currentAdminPassword: string;
-  coSigners: Array<{ email: string; password: string }>;
+  coSigners: Array<{ identifier: string; password: string }>;
   groupName?: string;
 }): Promise<{
   group: ShareGroupSummary;
@@ -244,7 +245,8 @@ export async function listUsers(workspaceId?: string): Promise<AuthUser[]> {
 
 export async function createUser(input: {
   name: string;
-  email: string;
+  email?: string;
+  username?: string;
   password: string;
   role: UserRole;
   locale: Locale;

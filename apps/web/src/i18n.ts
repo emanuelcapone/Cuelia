@@ -1,8 +1,13 @@
 import type {
+  BibleImportFormat,
+  ImageFitMode,
+  LiveOutputMode,
   Locale,
   Permission,
   SongImportFormat,
   SongSectionType,
+  ThemeBackgroundType,
+  ThemeFontFamily,
   UserRole,
 } from '../../../packages/contracts/src/index';
 
@@ -21,7 +26,13 @@ export interface Messages {
   loading: string;
   signOut: string;
   signedInAs: string;
+  navLive: string;
+  navRemote: string;
   navSongs: string;
+  navSchedules: string;
+  navBible: string;
+  navMedia: string;
+  navThemes: string;
   navAdmin: string;
   bootstrapTitle: string;
   bootstrapDescription: string;
@@ -38,7 +49,15 @@ export interface Messages {
   workspaceNameLabel: string;
   workspaceNamePlaceholder: string;
   nameLabel: string;
+  usernameLabel: string;
+  usernamePlaceholder: string;
+  usernameHint: string;
   emailLabel: string;
+  emailOptionalLabel: string;
+  identifierLabel: string;
+  identifierPlaceholder: string;
+  identityRequiredError: string;
+  usernameExistsError: string;
   passwordLabel: string;
   confirmPasswordLabel: string;
   roleLabel: string;
@@ -161,6 +180,246 @@ export interface Messages {
   roles: Record<UserRole, string>;
   roleDescriptions: Record<UserRole, string>;
   permissions: Record<Permission, string>;
+  // RF-02 & RF-03: Slide Editor & Schedules
+  schedulesHeading: string;
+  schedulesSearchPlaceholder: string;
+  schedulesShowArchived: string;
+  schedulesNewButton: string;
+  schedulesEmptyTitle: string;
+  schedulesEmptyDescription: string;
+  schedulesSelectPrompt: string;
+  schedulesCountLabel: string;
+  scheduleItemsCountLabel: string;
+  scheduleTitleLabel: string;
+  scheduleTitlePlaceholder: string;
+  scheduleDateLabel: string;
+  scheduleNotesLabel: string;
+  scheduleSaveButton: string;
+  scheduleSavingButton: string;
+  scheduleSavedFeedback: string;
+  scheduleConflictError: string;
+  scheduleValidationError: string;
+  scheduleDuplicatedFeedback: string;
+  scheduleArchivedFeedback: string;
+  scheduleRestoredFeedback: string;
+  scheduleReadOnlyNotice: string;
+  scheduleItemsHeading: string;
+  scheduleAddSongButton: string;
+  scheduleAddCustomButton: string;
+  scheduleAddBibleButton: string;
+  scheduleSongPickerPlaceholder: string;
+  scheduleNoSongsAvailable: string;
+  scheduleEmptyItems: string;
+  scheduleRemoveItem: string;
+  scheduleItemKinds: {
+    song: string;
+    custom_text: string;
+    bible: string;
+    image: string;
+  };
+  scheduleLocalCopyHint: string;
+  scheduleSyncFromLibrary: string;
+  slidePreviewHeading: string;
+  slideCountLabel: string;
+  slideNoSlides: string;
+  slidePrev: string;
+  slideNext: string;
+  slideLayoutHeading: string;
+  slideMaxLinesLabel: string;
+  slideAlignLabel: string;
+  slideFontSizeLabel: string;
+  slideSplitBlankLineLabel: string;
+  slideShowSectionLabel: string;
+  slideUppercaseLabel: string;
+  slideInsertBreakButton: string;
+  slideBreakHint: string;
+  slideAlignOptions: {
+    left: string;
+    center: string;
+    right: string;
+  };
+  slideFontOptions: {
+    sm: string;
+    md: string;
+    lg: string;
+    xl: string;
+  };
+  customSlideTitleLabel: string;
+  customSlideSubtitleLabel: string;
+  customSlideBodyLabel: string;
+  customSlideBodyPlaceholder: string;
+  // RF-04, RF-05 & RF-10: Live Control & Multi-Display Sync
+  liveHeading: string;
+  liveScheduleSelectLabel: string;
+  liveNoSchedules: string;
+  liveQuickSongsHeading: string;
+  liveQuickSongsPlaceholder: string;
+  livePreviewTitle: string;
+  liveOnAirTitle: string;
+  liveGoLiveButton: string;
+  liveClearLiveButton: string;
+  liveNextSlideLabel: string;
+  liveEndOfItemLabel: string;
+  liveIdleMessage: string;
+  livePreviewEmptyMessage: string;
+  liveModeHeading: string;
+  liveModes: Record<LiveOutputMode, string>;
+  liveStageMessageLabel: string;
+  liveStageMessagePlaceholder: string;
+  liveStageMessageSend: string;
+  liveStageMessageClear: string;
+  liveReadOnlyNotice: string;
+  liveDisplaysHeading: string;
+  liveDisplaysDescription: string;
+  liveNoDisplays: string;
+  liveOpenMainDisplay: string;
+  liveOpenStageDisplay: string;
+  liveCopyUrl: string;
+  liveUrlCopied: string;
+  liveDisplayProfileLabel: string;
+  liveShortcutsHeading: string;
+  liveShortcutsHint: string;
+  liveShortcutsReset: string;
+  liveShortcutsToggle: string;
+  liveShortcutLabels: {
+    goLive: string;
+    next: string;
+    prev: string;
+    black: string;
+    clear: string;
+    logo: string;
+  };
+  displayFullscreenEnter: string;
+  displayFullscreenExit: string;
+  displayReconnecting: string;
+  displayStageNextHeading: string;
+  displayStageOutputLabel: string;
+  // RF-06: Themes
+  liveThemeLabel: string;
+  liveThemeBuiltinDefault: string;
+  scheduleAddImageButton: string;
+  scheduleItemThemeLabel: string;
+  scheduleItemThemeDefault: string;
+  scheduleNoMediaAvailable: string;
+  themesHeading: string;
+  themesNewButton: string;
+  themesEmptyTitle: string;
+  themesEmptyDescription: string;
+  themeNameLabel: string;
+  themeNamePlaceholder: string;
+  themeDefaultLabel: string;
+  themeSetDefaultButton: string;
+  themeSaveButton: string;
+  themeSavedFeedback: string;
+  themeDeletedFeedback: string;
+  themeDeleteButton: string;
+  themeMainOutputHeading: string;
+  themeStageOutputHeading: string;
+  themeBackgroundTypeLabel: string;
+  themeBackgroundTypes: Record<ThemeBackgroundType, string>;
+  themeBgColorLabel: string;
+  themeBgGradientEndLabel: string;
+  themeBgImageLabel: string;
+  themeBgImageNone: string;
+  themeOverlayOpacityLabel: string;
+  themeTextColorLabel: string;
+  themeAccentColorLabel: string;
+  themeFontFamilyLabel: string;
+  themeFontFamilies: Record<ThemeFontFamily, string>;
+  themeFontScaleLabel: string;
+  themeLineHeightLabel: string;
+  themePaddingLabel: string;
+  themeTextShadowLabel: string;
+  themeShowReferenceLabel: string;
+  themeReadOnlyNotice: string;
+  themeSampleText: string;
+  themeSampleReference: string;
+  // RF-07: Bible
+  bibleHeading: string;
+  bibleTranslationLabel: string;
+  bibleBuiltInTag: string;
+  bibleCustomTag: string;
+  bibleRefPlaceholder: string;
+  bibleRefGoButton: string;
+  bibleBookLabel: string;
+  bibleChapterLabel: string;
+  bibleFromVerseLabel: string;
+  bibleToVerseLabel: string;
+  bibleVersesPerSlideLabel: string;
+  bibleShowVerseNumbersLabel: string;
+  bibleSearchPlaceholder: string;
+  bibleSearchButton: string;
+  bibleSearchEmpty: string;
+  biblePreviewHeading: string;
+  bibleSendLiveButton: string;
+  bibleSentLiveFeedback: string;
+  bibleAddToScheduleLabel: string;
+  bibleAddToScheduleButton: string;
+  bibleAddedToScheduleFeedback: string;
+  bibleNotFoundError: string;
+  bibleImportToggle: string;
+  bibleImportHeading: string;
+  bibleImportFormatLabel: string;
+  bibleImportFormats: Record<BibleImportFormat, string>;
+  bibleImportCodeLabel: string;
+  bibleImportNameLabel: string;
+  bibleImportLanguageLabel: string;
+  bibleImportFileLabel: string;
+  bibleImportContentLabel: string;
+  bibleImportSubmit: string;
+  bibleImportSuccess: string;
+  bibleImportError: string;
+  bibleDeleteTranslation: string;
+  // RF-08: Media / Images
+  mediaHeading: string;
+  mediaSearchPlaceholder: string;
+  mediaUploadHeading: string;
+  mediaTitleLabel: string;
+  mediaTitlePlaceholder: string;
+  mediaFileLabel: string;
+  mediaFitLabel: string;
+  mediaFitModes: Record<ImageFitMode, string>;
+  mediaTagsLabel: string;
+  mediaUploadButton: string;
+  mediaUploadingButton: string;
+  mediaUploadedFeedback: string;
+  mediaUploadError: string;
+  mediaEmptyTitle: string;
+  mediaEmptyDescription: string;
+  mediaSendLiveButton: string;
+  mediaSentLiveFeedback: string;
+  mediaAddToScheduleButton: string;
+  mediaAddedToScheduleFeedback: string;
+  mediaDeleteButton: string;
+  mediaReadOnlyNotice: string;
+  // RF-09: Remote Control (Mobile & Tablet)
+  remoteHeading: string;
+  remoteTouchLock: string;
+  remoteTouchUnlock: string;
+  remoteLockedNotice: string;
+  remotePrevItem: string;
+  remoteNextItem: string;
+  remoteScheduleHeading: string;
+  remoteSlidesHeading: string;
+  remoteDisabledNotice: string;
+  remoteOpenLink: string;
+  remoteCopyUrl: string;
+  remoteCopiedUrl: string;
+  remoteBackToStudio: string;
+  remoteSwipeHint: string;
+  remoteDisplaysConnected: string;
+  // RNF-08: Workspace Backup & Restore
+  backupHeading: string;
+  backupDescription: string;
+  backupExportButton: string;
+  backupExportingButton: string;
+  backupExportedFeedback: string;
+  backupImportLabel: string;
+  backupRestoreButton: string;
+  backupRestoringButton: string;
+  backupRestoredFeedback: string;
+  backupInvalidError: string;
+  backupSecurityNote: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -179,17 +438,23 @@ export const messages: Record<Locale, Messages> = {
     loading: 'Verifica sessione in corso…',
     signOut: 'Esci',
     signedInAs: 'Connesso come',
+    navLive: 'Regia live',
+    navRemote: 'Telecomando',
     navSongs: 'Libreria canti',
+    navSchedules: 'Scalette e slide',
+    navBible: 'Bibbia',
+    navMedia: 'Immagini',
+    navThemes: 'Temi',
     navAdmin: 'Spazio e sicurezza',
     bootstrapTitle: 'Configurazione iniziale amministratore',
     bootstrapDescription:
-      'Crea il primo account amministratore e il suo spazio di lavoro privato. Potrai creare altri amministratori isolati in seguito.',
+      'Crea il primo account amministratore e il suo spazio di lavoro privato. Puoi usare un username, un’email o entrambi.',
     bootstrapSubmit: 'Crea amministratore e accedi',
     bootstrapSuccess: 'Account amministratore creato.',
     signInTab: 'Accedi',
     newAdminTab: 'Nuovo amministratore',
     signInTitle: 'Accedi alla regia',
-    signInDescription: 'Inserisci le tue credenziali per entrare nel tuo spazio di lavoro.',
+    signInDescription: 'Inserisci il tuo username o la tua email e la password.',
     signInSubmit: 'Accedi',
     registerAdminTitle: 'Crea nuovo amministratore indipendente',
     registerAdminDescription:
@@ -198,14 +463,22 @@ export const messages: Record<Locale, Messages> = {
     workspaceNameLabel: 'Nome spazio di lavoro (opzionale)',
     workspaceNamePlaceholder: 'Es. Regia Sala Principale',
     nameLabel: 'Nome',
+    usernameLabel: 'Username',
+    usernamePlaceholder: 'es. regia.siloe',
+    usernameHint: '3–32 caratteri (lettere, numeri, . _ -). Almeno uno tra username o email.',
     emailLabel: 'Email',
+    emailOptionalLabel: 'Email (opzionale se usi username)',
+    identifierLabel: 'Email o username',
+    identifierPlaceholder: 'es. regia.siloe oppure nome@chiesa.it',
+    identityRequiredError: 'Inserisci almeno uno tra username o email.',
+    usernameExistsError: 'Questo username è già utilizzato da un altro account.',
     passwordLabel: 'Password',
     confirmPasswordLabel: 'Conferma password',
     roleLabel: 'Ruolo',
     defaultLanguageLabel: 'Lingua interfaccia',
     passwordHint: 'Minimo 8 caratteri.',
     passwordMismatch: 'Le password non coincidono.',
-    invalidCredentials: 'Email o password non valide.',
+    invalidCredentials: 'Credenziali non valide.',
     genericError: 'Operazione non riuscita. Riprova.',
     emailExistsError: 'Esiste già un utente registrato con questa email.',
     lastAdminError: 'Deve rimanere almeno un amministratore attivo in questo spazio.',
@@ -213,7 +486,7 @@ export const messages: Record<Locale, Messages> = {
     invalidCoSignerError:
       'Ogni co-firmatario deve essere un amministratore diverso appartenente a un altro spazio.',
     invalidCoSignerCredentialsError:
-      'Credenziali non valide: verifica che email e password appartengano a un amministratore attivo.',
+      'Credenziali non valide: verifica che email/username e password appartengano a un amministratore attivo.',
     outputsHeading: 'Uscite di proiezione',
     outputsHint: 'Le pagine display sono in sola lettura e apribili in finestre dedicate.',
     sessionHeading: 'Sessione attiva',
@@ -240,7 +513,7 @@ export const messages: Record<Locale, Messages> = {
     sharingGroupNamePlaceholder: 'Es. Team Regia Condiviso',
     yourAdminPasswordLabel: 'La tua password amministratore (conferma)',
     coSignerHeading: 'Amministratore partner',
-    coSignerEmailLabel: 'Email amministratore',
+    coSignerEmailLabel: 'Email o username amministratore',
     coSignerPasswordLabel: 'Password amministratore',
     addCoSignerButton: '+ Aggiungi altro amministratore',
     removeCoSignerButton: 'Rimuovi',
@@ -359,6 +632,273 @@ export const messages: Record<Locale, Messages> = {
       'live:control': 'Controllo proiezione live',
       'display:view': 'Visualizzazione uscite display',
     },
+    schedulesHeading: 'Scalette',
+    schedulesSearchPlaceholder: 'Cerca scaletta per titolo o data…',
+    schedulesShowArchived: 'Mostra archiviate',
+    schedulesNewButton: 'Nuova scaletta',
+    schedulesEmptyTitle: 'Nessuna scaletta in questo spazio',
+    schedulesEmptyDescription:
+      'Crea una scaletta per preparare l’ordine di canti, passi e slide personalizzate del culto o evento.',
+    schedulesSelectPrompt: 'Seleziona una scaletta oppure creane una nuova.',
+    schedulesCountLabel: 'scalette',
+    scheduleItemsCountLabel: 'elementi',
+    scheduleTitleLabel: 'Titolo scaletta',
+    scheduleTitlePlaceholder: 'Es. Culto domenicale',
+    scheduleDateLabel: 'Data evento',
+    scheduleNotesLabel: 'Note di regia',
+    scheduleSaveButton: 'Salva scaletta',
+    scheduleSavingButton: 'Salvataggio…',
+    scheduleSavedFeedback: 'Scaletta salvata correttamente.',
+    scheduleConflictError:
+      'La scaletta è stata modificata da un’altra sessione. Ricarica prima di salvare.',
+    scheduleValidationError: 'Inserisci almeno un titolo per la scaletta.',
+    scheduleDuplicatedFeedback: 'Scaletta duplicata.',
+    scheduleArchivedFeedback: 'Scaletta archiviata.',
+    scheduleRestoredFeedback: 'Scaletta ripristinata.',
+    scheduleReadOnlyNotice: 'Accesso in sola lettura: puoi consultare le scalette e le slide.',
+    scheduleItemsHeading: 'Elementi della scaletta',
+    scheduleAddSongButton: '+ Aggiungi canto',
+    scheduleAddCustomButton: '+ Slide testo / avviso',
+    scheduleAddBibleButton: '+ Passo biblico (testo)',
+    scheduleSongPickerPlaceholder: 'Filtra canti dalla libreria…',
+    scheduleNoSongsAvailable: 'Nessun canto attivo nella libreria di questo spazio.',
+    scheduleEmptyItems:
+      'La scaletta è vuota. Aggiungi canti dalla libreria o crea una slide personalizzata.',
+    scheduleRemoveItem: 'Rimuovi',
+    scheduleItemKinds: {
+      song: 'Canto',
+      custom_text: 'Slide testo',
+      bible: 'Bibbia',
+      image: 'Immagine',
+    },
+    scheduleLocalCopyHint:
+      'Copia locale nella scaletta: modifiche a testo, interruzioni ---, impaginazione o ordine sezioni non alterano il canto originale in libreria.',
+    scheduleSyncFromLibrary: 'Ripristina dalla libreria',
+    slidePreviewHeading: 'Anteprima slide',
+    slideCountLabel: 'slide',
+    slideNoSlides: 'Nessuna slide generata per questo elemento.',
+    slidePrev: 'Precedente',
+    slideNext: 'Successiva',
+    slideLayoutHeading: 'Regole di impaginazione slide',
+    slideMaxLinesLabel: 'Righe max per slide',
+    slideAlignLabel: 'Allineamento',
+    slideFontSizeLabel: 'Dimensione testo',
+    slideSplitBlankLineLabel: 'Spezza slide su riga vuota',
+    slideShowSectionLabel: 'Mostra etichetta sezione',
+    slideUppercaseLabel: 'Tutto maiuscolo',
+    slideInsertBreakButton: '+ Interruzione slide (---)',
+    slideBreakHint: 'Inserisci --- su una riga da sola per forzare un cambio slide manuale.',
+    slideAlignOptions: {
+      left: 'Sinistra',
+      center: 'Centrato',
+      right: 'Destra',
+    },
+    slideFontOptions: {
+      sm: 'Piccolo',
+      md: 'Medio',
+      lg: 'Grande',
+      xl: 'Molto grande',
+    },
+    customSlideTitleLabel: 'Titolo elemento',
+    customSlideSubtitleLabel: 'Riferimento / sottotitolo',
+    customSlideBodyLabel: 'Contenuto slide',
+    customSlideBodyPlaceholder: 'Scrivi il testo della slide. Usa --- su una riga vuota per creare una nuova slide.',
+    liveHeading: 'Regia live',
+    liveScheduleSelectLabel: 'Scaletta in regia',
+    liveNoSchedules: 'Nessuna scaletta attiva. Puoi comunque inviare canti dalla libreria.',
+    liveQuickSongsHeading: 'Invio rapido dalla libreria',
+    liveQuickSongsPlaceholder: 'Cerca canto da aprire in Preview…',
+    livePreviewTitle: 'Preview',
+    liveOnAirTitle: 'Live',
+    liveGoLiveButton: 'Invia Live',
+    liveClearLiveButton: 'Interrompi Live',
+    liveNextSlideLabel: 'Prossima slide',
+    liveEndOfItemLabel: 'Fine elemento',
+    liveIdleMessage: 'Nessun contenuto in onda. Seleziona un elemento in Preview e premi Invia Live.',
+    livePreviewEmptyMessage: 'Seleziona un elemento della scaletta o un canto per prepararlo in Preview.',
+    liveModeHeading: 'Modalità uscita',
+    liveModes: {
+      normal: 'In onda',
+      black: 'Nero',
+      clear: 'Pulisci testo',
+      logo: 'Logo',
+    },
+    liveStageMessageLabel: 'Messaggio per il monitor palco',
+    liveStageMessagePlaceholder: 'Es. Ripeti il ritornello…',
+    liveStageMessageSend: 'Invia al palco',
+    liveStageMessageClear: 'Rimuovi avviso',
+    liveReadOnlyNotice:
+      'Accesso in sola lettura: puoi seguire lo stato live senza inviare comandi di proiezione.',
+    liveDisplaysHeading: 'Uscite e display connessi',
+    liveDisplaysDescription:
+      'Apri gli URL su altri monitor, tablet o OBS Browser Source. Ogni display si sincronizza automaticamente e conserva l’ultima slide in caso di breve disconnessione.',
+    liveNoDisplays: 'Nessun display collegato al momento per questo spazio.',
+    liveOpenMainDisplay: 'Apri Display principale',
+    liveOpenStageDisplay: 'Apri Monitor palco',
+    liveCopyUrl: 'Copia URL',
+    liveUrlCopied: 'URL copiato',
+    liveDisplayProfileLabel: 'Profilo uscita',
+    liveShortcutsHeading: 'Scorciatoie da tastiera',
+    liveShortcutsHint: 'Attive quando non stai scrivendo in un campo di testo.',
+    liveShortcutsReset: 'Ripristina predefinite',
+    liveShortcutsToggle: 'Scorciatoie',
+    liveShortcutLabels: {
+      goLive: 'Invia Preview Live',
+      next: 'Slide successiva',
+      prev: 'Slide precedente',
+      black: 'Attiva/disattiva Nero',
+      clear: 'Attiva/disattiva Pulisci testo',
+      logo: 'Attiva/disattiva Logo',
+    },
+    displayFullscreenEnter: 'Schermo intero',
+    displayFullscreenExit: 'Esci da schermo intero',
+    displayReconnecting: 'Riconnessione in corso… (ultima slide mantenuta)',
+    displayStageNextHeading: 'Prossima slide',
+    displayStageOutputLabel: 'Uscita principale',
+    liveThemeLabel: 'Tema attivo',
+    liveThemeBuiltinDefault: 'Predefinito Cuelia',
+    scheduleAddImageButton: '+ Aggiungi immagine',
+    scheduleItemThemeLabel: 'Tema elemento',
+    scheduleItemThemeDefault: 'Usa tema predefinito',
+    scheduleNoMediaAvailable: 'Nessuna immagine caricata in questo spazio.',
+    themesHeading: 'Temi grafici',
+    themesNewButton: 'Nuovo tema',
+    themesEmptyTitle: 'Nessun tema personalizzato',
+    themesEmptyDescription:
+      'Crea temi riutilizzabili con stile separato per il Display principale e il Monitor palco.',
+    themeNameLabel: 'Nome tema',
+    themeNamePlaceholder: 'Es. Culto Domenicale Oro',
+    themeDefaultLabel: 'Predefinito',
+    themeSetDefaultButton: 'Imposta come predefinito',
+    themeSaveButton: 'Salva tema',
+    themeSavedFeedback: 'Tema salvato correttamente.',
+    themeDeletedFeedback: 'Tema eliminato.',
+    themeDeleteButton: 'Elimina tema',
+    themeMainOutputHeading: 'Stile Display principale',
+    themeStageOutputHeading: 'Stile Monitor palco',
+    themeBackgroundTypeLabel: 'Tipo sfondo',
+    themeBackgroundTypes: {
+      solid: 'Colore pieno',
+      gradient: 'Sfumatura',
+      image: 'Immagine dalla libreria',
+    },
+    themeBgColorLabel: 'Colore sfondo',
+    themeBgGradientEndLabel: 'Secondo colore sfumatura',
+    themeBgImageLabel: 'Immagine di sfondo',
+    themeBgImageNone: 'Nessuna immagine selezionata',
+    themeOverlayOpacityLabel: 'Velo scuro leggibilità',
+    themeTextColorLabel: 'Colore testo',
+    themeAccentColorLabel: 'Colore accento',
+    themeFontFamilyLabel: 'Famiglia font',
+    themeFontFamilies: {
+      sans: 'Sans moderno',
+      serif: 'Serif editoriale',
+      display: 'Display condensato',
+      mono: 'Monospazio',
+    },
+    themeFontScaleLabel: 'Scala testo',
+    themeLineHeightLabel: 'Interlinea',
+    themePaddingLabel: 'Margini (%)',
+    themeTextShadowLabel: 'Ombra testo',
+    themeShowReferenceLabel: 'Mostra riferimento / sottotitolo',
+    themeReadOnlyNotice: 'Accesso in sola lettura: puoi consultare i temi ma non modificarli.',
+    themeSampleText: 'Grande è la Tua fedeltà\nOgni mattina nuova è',
+    themeSampleReference: 'Lamentazioni 3:23',
+    bibleHeading: 'Bibbia offline',
+    bibleTranslationLabel: 'Traduzione',
+    bibleBuiltInTag: 'Integrata',
+    bibleCustomTag: 'Importata',
+    bibleRefPlaceholder: 'Vai al passo (es. Giovanni 3:16-18 o Salmi 23)…',
+    bibleRefGoButton: 'Apri passo',
+    bibleBookLabel: 'Libro',
+    bibleChapterLabel: 'Capitolo',
+    bibleFromVerseLabel: 'Dal versetto',
+    bibleToVerseLabel: 'Al versetto',
+    bibleVersesPerSlideLabel: 'Versetti per slide',
+    bibleShowVerseNumbersLabel: 'Mostra numeri versetto',
+    bibleSearchPlaceholder: 'Cerca parole nel testo biblico…',
+    bibleSearchButton: 'Cerca',
+    bibleSearchEmpty: 'Nessun versetto trovato per questa ricerca.',
+    biblePreviewHeading: 'Anteprima passo',
+    bibleSendLiveButton: 'Invia Live',
+    bibleSentLiveFeedback: 'Passo biblico inviato al Live.',
+    bibleAddToScheduleLabel: 'Scaletta di destinazione',
+    bibleAddToScheduleButton: 'Aggiungi alla scaletta',
+    bibleAddedToScheduleFeedback: 'Passo aggiunto alla scaletta.',
+    bibleNotFoundError: 'Passo non trovato in questa traduzione.',
+    bibleImportToggle: 'Importa traduzione',
+    bibleImportHeading: 'Importa traduzione biblica (JSON / Zefania XML / OSIS XML)',
+    bibleImportFormatLabel: 'Formato',
+    bibleImportFormats: {
+      auto: 'Rilevamento automatico',
+      json: 'JSON Cuelia',
+      zefania_xml: 'Zefania XML',
+      osis_xml: 'OSIS XML',
+    },
+    bibleImportCodeLabel: 'Sigla (es. NR06)',
+    bibleImportNameLabel: 'Nome traduzione',
+    bibleImportLanguageLabel: 'Lingua',
+    bibleImportFileLabel: 'Carica file (.json, .xml)',
+    bibleImportContentLabel: 'Contenuto',
+    bibleImportSubmit: 'Importa traduzione',
+    bibleImportSuccess: 'Traduzione biblica importata.',
+    bibleImportError: 'Impossibile importare la traduzione. Controlla il formato del file.',
+    bibleDeleteTranslation: 'Elimina traduzione',
+    mediaHeading: 'Libreria immagini',
+    mediaSearchPlaceholder: 'Filtra immagini per titolo o tag…',
+    mediaUploadHeading: 'Carica immagine (PNG, JPG, WebP, GIF · max 8 MB)',
+    mediaTitleLabel: 'Titolo',
+    mediaTitlePlaceholder: 'Es. Sfondo culto domenica',
+    mediaFileLabel: 'File immagine',
+    mediaFitLabel: 'Adattamento schermo',
+    mediaFitModes: {
+      contain: 'Contieni (intera senza tagli)',
+      cover: 'Copri (riempi proporzionato)',
+      fill: 'Riempi (adatta ai bordi)',
+    },
+    mediaTagsLabel: 'Tag (separati da virgola)',
+    mediaUploadButton: 'Carica immagine',
+    mediaUploadingButton: 'Caricamento…',
+    mediaUploadedFeedback: 'Immagine caricata correttamente.',
+    mediaUploadError: 'Caricamento non riuscito. Usa PNG, JPG, WebP o GIF fino a 8 MB.',
+    mediaEmptyTitle: 'Nessuna immagine caricata',
+    mediaEmptyDescription:
+      'Carica sfondi per i temi o immagini da proiettare direttamente durante l’evento.',
+    mediaSendLiveButton: 'Invia Live',
+    mediaSentLiveFeedback: 'Immagine inviata al Live.',
+    mediaAddToScheduleButton: 'Aggiungi alla scaletta',
+    mediaAddedToScheduleFeedback: 'Immagine aggiunta alla scaletta.',
+    mediaDeleteButton: 'Elimina',
+    mediaReadOnlyNotice: 'Accesso in sola lettura: puoi visualizzare le immagini ma non caricarle.',
+    remoteHeading: 'Telecomando regia',
+    remoteTouchLock: 'Blocca tocco',
+    remoteTouchUnlock: 'Sblocca comandi',
+    remoteLockedNotice: 'Comandi bloccati per evitare tocchi accidentali. Tocca «Sblocca comandi» per riprendere.',
+    remotePrevItem: 'Elemento prec.',
+    remoteNextItem: 'Elemento succ.',
+    remoteScheduleHeading: 'Scaletta rapida',
+    remoteSlidesHeading: 'Slide dell’elemento in onda',
+    remoteDisabledNotice:
+      'Il controllo remoto è attualmente disabilitato dall’amministratore per questo spazio.',
+    remoteOpenLink: 'Apri Telecomando (/remote)',
+    remoteCopyUrl: 'Copia URL Telecomando',
+    remoteCopiedUrl: 'URL Telecomando copiato',
+    remoteBackToStudio: 'Regia completa',
+    remoteSwipeHint: 'Scorri a sinistra o destra sulla slide per cambiare',
+    remoteDisplaysConnected: 'display connessi',
+    backupHeading: 'Backup e ripristino spazio',
+    backupDescription:
+      'Esporta in un file JSON tutti i canti, le scalette, i temi e le impostazioni di questo spazio oppure ripristina un backup precedente.',
+    backupExportButton: 'Scarica backup JSON',
+    backupExportingButton: 'Esportazione…',
+    backupExportedFeedback: 'Backup JSON scaricato correttamente.',
+    backupImportLabel: 'File di backup (.json)',
+    backupRestoreButton: 'Ripristina backup',
+    backupRestoringButton: 'Ripristino in corso…',
+    backupRestoredFeedback: 'Ripristino completato',
+    backupInvalidError: 'File di backup non valido o danneggiato. Controlla che sia un JSON Cuelia.',
+    backupSecurityNote:
+      'Il backup non include mai password, token o credenziali utente. I file immagine locali vanno salvati dal volume media.',
   },
   en: {
     title: 'Cuelia',
@@ -375,17 +915,23 @@ export const messages: Record<Locale, Messages> = {
     loading: 'Checking session…',
     signOut: 'Sign out',
     signedInAs: 'Signed in as',
+    navLive: 'Live control',
+    navRemote: 'Remote',
     navSongs: 'Song library',
+    navSchedules: 'Schedules & slides',
+    navBible: 'Bible',
+    navMedia: 'Images',
+    navThemes: 'Themes',
     navAdmin: 'Workspace & security',
     bootstrapTitle: 'Initial administrator setup',
     bootstrapDescription:
-      'Create the first administrator account and its private workspace. Additional isolated administrators can be created later.',
+      'Create the first administrator account and its private workspace. You can use a username, an email, or both.',
     bootstrapSubmit: 'Create administrator and sign in',
     bootstrapSuccess: 'Administrator account created.',
     signInTab: 'Sign in',
     newAdminTab: 'New administrator',
     signInTitle: 'Sign in to control room',
-    signInDescription: 'Enter your credentials to access your workspace.',
+    signInDescription: 'Enter your username or email and password to access your workspace.',
     signInSubmit: 'Sign in',
     registerAdminTitle: 'Create independent administrator',
     registerAdminDescription:
@@ -394,14 +940,22 @@ export const messages: Record<Locale, Messages> = {
     workspaceNameLabel: 'Workspace name (optional)',
     workspaceNamePlaceholder: 'e.g. Main Hall Control',
     nameLabel: 'Name',
+    usernameLabel: 'Username',
+    usernamePlaceholder: 'e.g. control.room',
+    usernameHint: '3–32 characters (letters, numbers, . _ -). Provide username or email.',
     emailLabel: 'Email',
+    emailOptionalLabel: 'Email (optional if using username)',
+    identifierLabel: 'Email or username',
+    identifierPlaceholder: 'e.g. control.room or name@church.org',
+    identityRequiredError: 'Provide at least a username or an email address.',
+    usernameExistsError: 'This username is already taken by another account.',
     passwordLabel: 'Password',
     confirmPasswordLabel: 'Confirm password',
     roleLabel: 'Role',
     defaultLanguageLabel: 'Interface language',
     passwordHint: 'Minimum 8 characters.',
     passwordMismatch: 'Passwords do not match.',
-    invalidCredentials: 'Invalid email or password.',
+    invalidCredentials: 'Invalid credentials.',
     genericError: 'Operation failed. Please try again.',
     emailExistsError: 'A user with this email already exists.',
     lastAdminError: 'At least one active administrator is required in this workspace.',
@@ -409,7 +963,7 @@ export const messages: Record<Locale, Messages> = {
     invalidCoSignerError:
       'Each co-signer must be a different administrator belonging to another workspace.',
     invalidCoSignerCredentialsError:
-      'Invalid credentials: verify that the email and password belong to an active administrator.',
+      'Invalid credentials: verify that the email/username and password belong to an active administrator.',
     outputsHeading: 'Projection outputs',
     outputsHint: 'Display pages are read-only and can be opened in dedicated windows.',
     sessionHeading: 'Active session',
@@ -436,7 +990,7 @@ export const messages: Record<Locale, Messages> = {
     sharingGroupNamePlaceholder: 'e.g. Shared Production Team',
     yourAdminPasswordLabel: 'Your administrator password (confirm)',
     coSignerHeading: 'Partner administrator',
-    coSignerEmailLabel: 'Administrator email',
+    coSignerEmailLabel: 'Administrator email or username',
     coSignerPasswordLabel: 'Administrator password',
     addCoSignerButton: '+ Add another administrator',
     removeCoSignerButton: 'Remove',
@@ -555,6 +1109,273 @@ export const messages: Record<Locale, Messages> = {
       'live:control': 'Control live projection',
       'display:view': 'View display outputs',
     },
+    schedulesHeading: 'Schedules',
+    schedulesSearchPlaceholder: 'Search schedules by title or date…',
+    schedulesShowArchived: 'Show archived',
+    schedulesNewButton: 'New schedule',
+    schedulesEmptyTitle: 'No schedules in this workspace yet',
+    schedulesEmptyDescription:
+      'Create a schedule to organize songs, passages, and custom slides for your service or event.',
+    schedulesSelectPrompt: 'Select a schedule or create a new one.',
+    schedulesCountLabel: 'schedules',
+    scheduleItemsCountLabel: 'items',
+    scheduleTitleLabel: 'Schedule title',
+    scheduleTitlePlaceholder: 'e.g. Sunday morning service',
+    scheduleDateLabel: 'Event date',
+    scheduleNotesLabel: 'Control room notes',
+    scheduleSaveButton: 'Save schedule',
+    scheduleSavingButton: 'Saving…',
+    scheduleSavedFeedback: 'Schedule saved successfully.',
+    scheduleConflictError:
+      'This schedule was modified in another session. Reload before saving again.',
+    scheduleValidationError: 'Enter a schedule title.',
+    scheduleDuplicatedFeedback: 'Schedule duplicated.',
+    scheduleArchivedFeedback: 'Schedule archived.',
+    scheduleRestoredFeedback: 'Schedule restored.',
+    scheduleReadOnlyNotice: 'Read-only access: you can browse schedules and preview slides.',
+    scheduleItemsHeading: 'Schedule items',
+    scheduleAddSongButton: '+ Add song',
+    scheduleAddCustomButton: '+ Custom slide',
+    scheduleAddBibleButton: '+ Bible passage (text)',
+    scheduleSongPickerPlaceholder: 'Filter library songs…',
+    scheduleNoSongsAvailable: 'No active songs in this workspace library.',
+    scheduleEmptyItems:
+      'This schedule is empty. Add songs from your library or create a custom slide.',
+    scheduleRemoveItem: 'Remove',
+    scheduleItemKinds: {
+      song: 'Song',
+      custom_text: 'Custom slide',
+      bible: 'Bible',
+      image: 'Image',
+    },
+    scheduleLocalCopyHint:
+      'Schedule-local copy: edits to lyrics, --- manual breaks, pagination, or section order will not modify the original library song.',
+    scheduleSyncFromLibrary: 'Reset from library',
+    slidePreviewHeading: 'Slide preview',
+    slideCountLabel: 'slides',
+    slideNoSlides: 'No slides generated for this item.',
+    slidePrev: 'Previous',
+    slideNext: 'Next',
+    slideLayoutHeading: 'Slide pagination rules',
+    slideMaxLinesLabel: 'Max lines per slide',
+    slideAlignLabel: 'Alignment',
+    slideFontSizeLabel: 'Font size',
+    slideSplitBlankLineLabel: 'Split slides on blank lines',
+    slideShowSectionLabel: 'Show section label',
+    slideUppercaseLabel: 'Uppercase text',
+    slideInsertBreakButton: '+ Slide break (---)',
+    slideBreakHint: 'Put --- on its own line to force a manual slide break.',
+    slideAlignOptions: {
+      left: 'Left',
+      center: 'Center',
+      right: 'Right',
+    },
+    slideFontOptions: {
+      sm: 'Small',
+      md: 'Medium',
+      lg: 'Large',
+      xl: 'Extra large',
+    },
+    customSlideTitleLabel: 'Item title',
+    customSlideSubtitleLabel: 'Reference / subtitle',
+    customSlideBodyLabel: 'Slide content',
+    customSlideBodyPlaceholder: 'Enter slide text. Put --- on its own line to force a new slide.',
+    liveHeading: 'Live control',
+    liveScheduleSelectLabel: 'Active schedule',
+    liveNoSchedules: 'No active schedules yet. You can still load songs from the library.',
+    liveQuickSongsHeading: 'Quick library lookup',
+    liveQuickSongsPlaceholder: 'Search song to load in Preview…',
+    livePreviewTitle: 'Preview',
+    liveOnAirTitle: 'Live',
+    liveGoLiveButton: 'Go Live',
+    liveClearLiveButton: 'Stop Live',
+    liveNextSlideLabel: 'Next slide',
+    liveEndOfItemLabel: 'End of item',
+    liveIdleMessage: 'Nothing on air yet. Select an item in Preview and press Go Live.',
+    livePreviewEmptyMessage: 'Select a schedule item or song to prepare it in Preview.',
+    liveModeHeading: 'Output mode',
+    liveModes: {
+      normal: 'On air',
+      black: 'Black',
+      clear: 'Clear text',
+      logo: 'Logo',
+    },
+    liveStageMessageLabel: 'Stage monitor alert',
+    liveStageMessagePlaceholder: 'e.g. Repeat chorus…',
+    liveStageMessageSend: 'Send to stage',
+    liveStageMessageClear: 'Clear alert',
+    liveReadOnlyNotice:
+      'Read-only access: you can monitor the live projection without sending control commands.',
+    liveDisplaysHeading: 'Connected displays & outputs',
+    liveDisplaysDescription:
+      'Open these URLs on secondary monitors, tablets, or OBS Browser Sources. Displays sync automatically and retain the last slide during brief disconnects.',
+    liveNoDisplays: 'No displays currently connected for this workspace.',
+    liveOpenMainDisplay: 'Open Main display',
+    liveOpenStageDisplay: 'Open Stage monitor',
+    liveCopyUrl: 'Copy URL',
+    liveUrlCopied: 'URL copied',
+    liveDisplayProfileLabel: 'Output profile',
+    liveShortcutsHeading: 'Keyboard shortcuts',
+    liveShortcutsHint: 'Active whenever focus is outside text inputs.',
+    liveShortcutsReset: 'Reset defaults',
+    liveShortcutsToggle: 'Shortcuts',
+    liveShortcutLabels: {
+      goLive: 'Send Preview Live',
+      next: 'Next slide',
+      prev: 'Previous slide',
+      black: 'Toggle Black',
+      clear: 'Toggle Clear text',
+      logo: 'Toggle Logo',
+    },
+    displayFullscreenEnter: 'Fullscreen',
+    displayFullscreenExit: 'Exit fullscreen',
+    displayReconnecting: 'Reconnecting… (holding last slide)',
+    displayStageNextHeading: 'Next slide',
+    displayStageOutputLabel: 'Main output',
+    liveThemeLabel: 'Active theme',
+    liveThemeBuiltinDefault: 'Cuelia default',
+    scheduleAddImageButton: '+ Add image',
+    scheduleItemThemeLabel: 'Item theme',
+    scheduleItemThemeDefault: 'Use workspace default',
+    scheduleNoMediaAvailable: 'No images uploaded in this workspace yet.',
+    themesHeading: 'Presentation themes',
+    themesNewButton: 'New theme',
+    themesEmptyTitle: 'No custom themes yet',
+    themesEmptyDescription:
+      'Create reusable themes with separate styling for the Main display and Stage monitor.',
+    themeNameLabel: 'Theme name',
+    themeNamePlaceholder: 'e.g. Sunday Gold',
+    themeDefaultLabel: 'Default',
+    themeSetDefaultButton: 'Set as default',
+    themeSaveButton: 'Save theme',
+    themeSavedFeedback: 'Theme saved successfully.',
+    themeDeletedFeedback: 'Theme deleted.',
+    themeDeleteButton: 'Delete theme',
+    themeMainOutputHeading: 'Main display style',
+    themeStageOutputHeading: 'Stage monitor style',
+    themeBackgroundTypeLabel: 'Background type',
+    themeBackgroundTypes: {
+      solid: 'Solid color',
+      gradient: 'Gradient',
+      image: 'Library image',
+    },
+    themeBgColorLabel: 'Background color',
+    themeBgGradientEndLabel: 'Gradient end color',
+    themeBgImageLabel: 'Background image',
+    themeBgImageNone: 'No image selected',
+    themeOverlayOpacityLabel: 'Readability scrim opacity',
+    themeTextColorLabel: 'Text color',
+    themeAccentColorLabel: 'Accent color',
+    themeFontFamilyLabel: 'Font family',
+    themeFontFamilies: {
+      sans: 'Modern Sans',
+      serif: 'Editorial Serif',
+      display: 'Display',
+      mono: 'Monospace',
+    },
+    themeFontScaleLabel: 'Font scale',
+    themeLineHeightLabel: 'Line height',
+    themePaddingLabel: 'Margins (%)',
+    themeTextShadowLabel: 'Text shadow',
+    themeShowReferenceLabel: 'Show reference / subtitle',
+    themeReadOnlyNotice: 'Read-only access: you can browse themes without modifying them.',
+    themeSampleText: 'Great is Thy faithfulness\nMorning by morning new mercies',
+    themeSampleReference: 'Lamentations 3:23',
+    bibleHeading: 'Offline Bible',
+    bibleTranslationLabel: 'Translation',
+    bibleBuiltInTag: 'Built-in',
+    bibleCustomTag: 'Imported',
+    bibleRefPlaceholder: 'Go to passage (e.g. John 3:16-18 or Psalms 23)…',
+    bibleRefGoButton: 'Open passage',
+    bibleBookLabel: 'Book',
+    bibleChapterLabel: 'Chapter',
+    bibleFromVerseLabel: 'From verse',
+    bibleToVerseLabel: 'To verse',
+    bibleVersesPerSlideLabel: 'Verses per slide',
+    bibleShowVerseNumbersLabel: 'Show verse numbers',
+    bibleSearchPlaceholder: 'Search words in Bible text…',
+    bibleSearchButton: 'Search',
+    bibleSearchEmpty: 'No verses matched this search.',
+    biblePreviewHeading: 'Passage preview',
+    bibleSendLiveButton: 'Go Live',
+    bibleSentLiveFeedback: 'Bible passage sent Live.',
+    bibleAddToScheduleLabel: 'Target schedule',
+    bibleAddToScheduleButton: 'Add to schedule',
+    bibleAddedToScheduleFeedback: 'Passage added to schedule.',
+    bibleNotFoundError: 'Passage not found in this translation.',
+    bibleImportToggle: 'Import translation',
+    bibleImportHeading: 'Import Bible translation (JSON / Zefania XML / OSIS XML)',
+    bibleImportFormatLabel: 'Format',
+    bibleImportFormats: {
+      auto: 'Auto-detect',
+      json: 'Cuelia JSON',
+      zefania_xml: 'Zefania XML',
+      osis_xml: 'OSIS XML',
+    },
+    bibleImportCodeLabel: 'Code (e.g. KJV)',
+    bibleImportNameLabel: 'Translation name',
+    bibleImportLanguageLabel: 'Language',
+    bibleImportFileLabel: 'Upload file (.json, .xml)',
+    bibleImportContentLabel: 'Content',
+    bibleImportSubmit: 'Import translation',
+    bibleImportSuccess: 'Bible translation imported.',
+    bibleImportError: 'Unable to import translation. Check the file format.',
+    bibleDeleteTranslation: 'Delete translation',
+    mediaHeading: 'Image library',
+    mediaSearchPlaceholder: 'Filter images by title or tag…',
+    mediaUploadHeading: 'Upload image (PNG, JPG, WebP, GIF · max 8 MB)',
+    mediaTitleLabel: 'Title',
+    mediaTitlePlaceholder: 'e.g. Sunday worship backdrop',
+    mediaFileLabel: 'Image file',
+    mediaFitLabel: 'Screen fit',
+    mediaFitModes: {
+      contain: 'Contain (full image, no crop)',
+      cover: 'Cover (fill proportionally)',
+      fill: 'Stretch to fill',
+    },
+    mediaTagsLabel: 'Tags (comma separated)',
+    mediaUploadButton: 'Upload image',
+    mediaUploadingButton: 'Uploading…',
+    mediaUploadedFeedback: 'Image uploaded successfully.',
+    mediaUploadError: 'Upload failed. Use PNG, JPG, WebP or GIF up to 8 MB.',
+    mediaEmptyTitle: 'No images uploaded yet',
+    mediaEmptyDescription:
+      'Upload theme backdrops or full-screen images to project directly during events.',
+    mediaSendLiveButton: 'Go Live',
+    mediaSentLiveFeedback: 'Image sent Live.',
+    mediaAddToScheduleButton: 'Add to schedule',
+    mediaAddedToScheduleFeedback: 'Image added to schedule.',
+    mediaDeleteButton: 'Delete',
+    mediaReadOnlyNotice: 'Read-only access: you can browse images without uploading.',
+    remoteHeading: 'Remote control',
+    remoteTouchLock: 'Lock touch',
+    remoteTouchUnlock: 'Unlock controls',
+    remoteLockedNotice: 'Controls are locked against accidental taps. Tap “Unlock controls” to resume.',
+    remotePrevItem: 'Prev item',
+    remoteNextItem: 'Next item',
+    remoteScheduleHeading: 'Quick schedule',
+    remoteSlidesHeading: 'Slides in live item',
+    remoteDisabledNotice:
+      'Remote control is currently disabled by an administrator for this workspace.',
+    remoteOpenLink: 'Open Remote (/remote)',
+    remoteCopyUrl: 'Copy Remote URL',
+    remoteCopiedUrl: 'Remote URL copied',
+    remoteBackToStudio: 'Full control room',
+    remoteSwipeHint: 'Swipe left or right on the slide to navigate',
+    remoteDisplaysConnected: 'displays connected',
+    backupHeading: 'Workspace backup & restore',
+    backupDescription:
+      'Export all songs, schedules, themes, and workspace settings into a JSON file, or restore a previous backup into this workspace.',
+    backupExportButton: 'Download JSON backup',
+    backupExportingButton: 'Exporting…',
+    backupExportedFeedback: 'JSON backup downloaded successfully.',
+    backupImportLabel: 'Backup file (.json)',
+    backupRestoreButton: 'Restore backup',
+    backupRestoringButton: 'Restoring…',
+    backupRestoredFeedback: 'Restore completed',
+    backupInvalidError: 'Invalid or corrupted backup file. Make sure it is a Cuelia JSON backup.',
+    backupSecurityNote:
+      'Backups never include passwords, tokens, or user credentials. Local image files are stored in the media volume.',
   },
 };
 

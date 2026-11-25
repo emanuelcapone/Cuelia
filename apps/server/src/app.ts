@@ -3,16 +3,27 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Server } from 'socket.io';
-import {
-  hasPermission,
-  type ServerReadyPayload,
-  type SessionInfo,
-} from '../../../packages/contracts/src/index.js';
 import { createDatabase } from './db/client.js';
-import { createAuthService } from './modules/auth/auth-service.js';
+import { createAuthService, type AuthService } from './modules/auth/auth-service.js';
 import { registerAuthPlugin } from './modules/auth/auth-plugin.js';
 import { createSongRepository } from './modules/songs/song-repository.js';
 import { registerSongsPlugin } from './modules/songs/songs-plugin.js';
+import { createScheduleRepository } from './modules/schedules/schedule-repository.js';
+import { registerSchedulesPlugin } from './modules/schedules/schedules-plugin.js';
+import { createMediaStorage } from './modules/media/media-storage.js';
+import { createMediaRepository } from './modules/media/media-repository.js';
+import { registerMediaPlugin } from './modules/media/media-plugin.js';
+import { createThemeRepository } from './modules/themes/theme-repository.js';
+import { registerThemesPlugin } from './modules/themes/themes-plugin.js';
+import { createBibleRepository } from './modules/bible/bible-repository.js';
+import { registerBiblePlugin } from './modules/bible/bible-plugin.js';
+import { LiveHub } from './modules/live/live-hub.js';
+import {
+  createLiveStateRepository,
+  type LiveStateRepository,
+} from './modules/live/live-state-repository.js';
+import { attachLiveSocketHandlers, registerLivePlugin } from './modules/live/live-plugin.js';
+import { registerBackupPlugin } from './modules/backup/backup-plugin.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
@@ -20,7 +31,10 @@ export interface BuildAppOptions {
   databaseUrl?: string;
   authSecret?: string;
   authBaseUrl?: string;
+  mediaDir?: string;
   autoMigrate?: boolean;
+  authService?: AuthService;
+  liveStateRepo?: LiveStateRepository;
 }
 
 export async function buildApp({
@@ -29,9 +43,13 @@ export async function buildApp({
   databaseUrl = process.env.DATABASE_URL,
   authSecret = process.env.BETTER_AUTH_SECRET,
   authBaseUrl = process.env.BETTER_AUTH_URL,
+  mediaDir = process.env.MEDIA_DIR ?? (process.env.DATABASE_URL ? resolve('data/media') : ''),
   autoMigrate = true,
+  authService: providedAuthService,
+  liveStateRepo: providedLiveStateRepo,
 }: BuildAppOptions = {}) {
   const app = Fastify({
+    bodyLimit: 12 * 1024 * 1024,
     logger: logger
       ? {
           level: process.env.LOG_LEVEL ?? 'info',
@@ -52,12 +70,23 @@ export async function buildApp({
       throw error;
     }
   }
-  const authService = createAuthService({
-    db: database?.db,
-    secret: authSecret,
-    baseURL: authBaseUrl,
-  });
+  const authService =
+    providedAuthService ??
+    createAuthService({
+      db: database?.db,
+      secret: authSecret,
+      baseURL: authBaseUrl,
+    });
   const songRepo = createSongRepository(database?.db);
+  const scheduleRepo = createScheduleRepository(database?.db);
+  const mediaStorage = createMediaStorage(mediaDir);
+  const mediaRepo = createMediaRepository(database?.db);
+  const themeRepo = createThemeRepository(database?.db);
+  const bibleRepo = createBibleRepository(database?.db);
+  const liveStateRepo = providedLiveStateRepo ?? createLiveStateRepository(database?.db);
+  const liveHub = new LiveHub();
+  const persistedLiveStates = await liveStateRepo.listAll();
+  liveHub.hydrateStates(persistedLiveStates);
 
   if (authService.usesEphemeralSecret && logger) {
     app.log.warn(
@@ -86,103 +115,26 @@ export async function buildApp({
 
   app.get('/api/v1/info', async () => ({
     name: 'Cuelia',
-    stage: 'songs',
+    stage: 'mvp',
     releaseTag: process.env.CUELIA_RELEASE ?? 'development',
     deploymentId: process.env.CUELIA_DEPLOYMENT ?? 'local',
   }));
 
   await registerAuthPlugin(app, authService);
   await registerSongsPlugin(app, authService, songRepo);
+  await registerSchedulesPlugin(app, authService, scheduleRepo);
+  await registerMediaPlugin(app, authService, mediaRepo, mediaStorage);
+  await registerThemesPlugin(app, authService, themeRepo, mediaRepo);
+  await registerBiblePlugin(app, authService, bibleRepo);
+  await registerLivePlugin(app, authService, liveHub);
+  await registerBackupPlugin(app, authService, { songRepo, scheduleRepo, themeRepo });
 
   const io = new Server(app.server, {
     transports: ['websocket'],
     serveClient: false,
   });
 
-  io.use(async (socket, next) => {
-    const handshakeHeaders = new Headers();
-    const rawCookie = socket.handshake.headers.cookie;
-    if (typeof rawCookie === 'string' && rawCookie.length > 0) {
-      handshakeHeaders.set('cookie', rawCookie);
-    }
-    const authToken =
-      typeof socket.handshake.auth?.token === 'string' ? socket.handshake.auth.token : null;
-    if (authToken) {
-      handshakeHeaders.set('authorization', `Bearer ${authToken}`);
-    }
-
-    const session = await authService.getSessionFromHeaders(handshakeHeaders);
-    const clientType =
-      socket.handshake.auth?.clientType === 'director' ? 'director' : 'display';
-
-    if (clientType === 'director' && !session) {
-      next(new Error('UNAUTHORIZED'));
-      return;
-    }
-
-    const workspaceIds = session
-      ? await authService.userRepo.getAccessibleWorkspaceIds(session.user.workspaceId)
-      : [];
-
-    socket.data.session = session;
-    socket.data.clientType = clientType;
-    socket.data.workspaceIds = workspaceIds;
-    next();
-  });
-
-  io.on('connection', (socket) => {
-    const session = (socket.data.session ?? null) as SessionInfo | null;
-    const workspaceIds = (socket.data.workspaceIds ?? []) as string[];
-    const role = session?.user.role ?? 'viewer';
-    const readyPayload: ServerReadyPayload = {
-      protocolVersion: 1,
-      authenticated: Boolean(session),
-      role,
-      workspaceIds,
-    };
-
-    if (session && hasPermission(role, 'live:control')) {
-      for (const workspaceId of workspaceIds) {
-        void socket.join(`workspace:${workspaceId}:directors`);
-      }
-    } else {
-      for (const workspaceId of workspaceIds) {
-        void socket.join(`workspace:${workspaceId}:displays`);
-      }
-      if (workspaceIds.length === 0) {
-        void socket.join('displays:public');
-      }
-    }
-
-    socket.emit('server:ready', readyPayload);
-
-    socket.on(
-      'live:command',
-      (
-        payload: { workspaceId?: string } | unknown,
-        ack?: (response: { ok: boolean; error?: string; role?: string }) => void,
-      ) => {
-        if (!session) {
-          ack?.({ ok: false, error: 'UNAUTHORIZED' });
-          return;
-        }
-        if (!hasPermission(session.user.role, 'live:control')) {
-          ack?.({ ok: false, error: 'FORBIDDEN' });
-          return;
-        }
-        const targetWs =
-          payload && typeof payload === 'object' && 'workspaceId' in payload
-            ? (payload as { workspaceId?: unknown }).workspaceId
-            : undefined;
-        if (typeof targetWs === 'string' && !workspaceIds.includes(targetWs)) {
-          ack?.({ ok: false, error: 'FORBIDDEN_WORKSPACE' });
-          return;
-        }
-        // Live state commands will be implemented in RF-04/RF-10 after schedules.
-        ack?.({ ok: false, error: 'LIVE_NOT_IMPLEMENTED', role: session.user.role });
-      },
-    );
-  });
+  attachLiveSocketHandlers(io, authService, liveHub, themeRepo, liveStateRepo);
 
   app.addHook('onClose', async () => {
     await new Promise<void>((done) => io.close(() => done()));

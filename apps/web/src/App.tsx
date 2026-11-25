@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
+import { io, type Socket } from 'socket.io-client';
 import {
+  formatUserIdentifier,
   hasPermission,
   type Locale,
   type SessionInfo,
   type WorkspaceSummary,
 } from '../../../packages/contracts/src/index';
 import { AuthEntryCard, BootstrapForm } from './components/AuthForms';
+import { BiblePanel } from './components/BiblePanel';
+import { LiveControlPanel } from './components/LiveControlPanel';
+import { MediaPanel } from './components/MediaPanel';
+import { RemoteControlPanel } from './components/RemoteControlPanel';
+import { SchedulesPanel } from './components/SchedulesPanel';
 import { SongLibraryPanel } from './components/SongLibraryPanel';
+import { ThemesPanel } from './components/ThemesPanel';
 import { UserManagementPanel } from './components/UserManagementPanel';
+import { WorkspaceBackupPanel } from './components/WorkspaceBackupPanel';
 import { WorkspaceSharingPanel } from './components/WorkspaceSharingPanel';
 import { messages, resolveLocale } from './i18n';
 import {
@@ -19,9 +27,17 @@ import {
   signOut,
   updateMyLocale,
 } from './lib/auth-api';
-import { OutputRenderer } from './renderer/OutputRenderer';
+import { DisplayPage } from './renderer/DisplayPage';
 
-type WorkspaceSectionTab = 'songs' | 'admin';
+type WorkspaceSectionTab =
+  | 'live'
+  | 'remote'
+  | 'songs'
+  | 'schedules'
+  | 'bible'
+  | 'media'
+  | 'themes'
+  | 'admin';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => resolveLocale(localStorage.getItem('locale')));
@@ -32,6 +48,7 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<WorkspaceSectionTab>('songs');
+  const [directorSocket, setDirectorSocket] = useState<Socket | null>(null);
 
   const t = messages[locale];
 
@@ -46,6 +63,9 @@ export function App() {
   }, [dark]);
 
   const isDisplayRoute = location.pathname.startsWith('/display/');
+  const isRemoteRoute =
+    location.pathname === '/remote' || location.pathname.startsWith('/remote/');
+  const requestedWorkspaceFromQuery = new URLSearchParams(location.search).get('workspace');
 
   const refreshWorkspaces = useCallback(async (fallbackWorkspaceId?: string) => {
     try {
@@ -78,8 +98,13 @@ export function App() {
         setSession(currentSession);
         if (currentSession) {
           setLocale(currentSession.user.locale);
-          setSelectedWorkspaceId(currentSession.user.workspaceId);
-          void refreshWorkspaces(currentSession.user.workspaceId);
+          const preferredWorkspace =
+            requestedWorkspaceFromQuery || currentSession.user.workspaceId;
+          setSelectedWorkspaceId(preferredWorkspace);
+          if (currentSession.user.role === 'remote') {
+            setActiveTab('remote');
+          }
+          void refreshWorkspaces(preferredWorkspace);
         }
       } catch {
         if (!active) return;
@@ -93,23 +118,29 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [isDisplayRoute, refreshWorkspaces]);
+  }, [isDisplayRoute, refreshWorkspaces, requestedWorkspaceFromQuery]);
 
   useEffect(() => {
-    if (isDisplayRoute || !session) return;
+    if (isDisplayRoute || !session) {
+      setDirectorSocket(null);
+      return;
+    }
 
     const token = getAuthToken();
     const socket = io({
       transports: ['websocket'],
       withCredentials: true,
+      reconnection: true,
       auth: {
         clientType: 'director',
         ...(token ? { token } : {}),
       },
     });
+    setDirectorSocket(socket);
 
     return () => {
       socket.disconnect();
+      setDirectorSocket(null);
     };
   }, [isDisplayRoute, session]);
 
@@ -129,9 +160,10 @@ export function App() {
     setNeedsBootstrap(false);
     setSession(nextSession);
     setLocale(nextSession.user.locale);
-    setSelectedWorkspaceId(nextSession.user.workspaceId);
-    setActiveTab('songs');
-    void refreshWorkspaces(nextSession.user.workspaceId);
+    const preferredWorkspace = requestedWorkspaceFromQuery || nextSession.user.workspaceId;
+    setSelectedWorkspaceId(preferredWorkspace);
+    setActiveTab(nextSession.user.role === 'remote' ? 'remote' : 'songs');
+    void refreshWorkspaces(preferredWorkspace);
   }
 
   async function handleSignOut() {
@@ -151,11 +183,13 @@ export function App() {
 
   const profile = location.pathname === '/display/stage' ? 'stage' : 'main';
   if (isDisplayRoute) {
-    return <OutputRenderer profile={profile} slide={null} waitingLabel={t.waiting} />;
+    return <DisplayPage initialProfile={profile} t={t} />;
   }
 
   const canManageUsers = session ? hasPermission(session.user.role, 'users:manage') : false;
   const canWriteLibrary = session ? hasPermission(session.user.role, 'library:write') : false;
+  const canWriteSchedule = session ? hasPermission(session.user.role, 'schedule:write') : false;
+  const canControlLive = session ? hasPermission(session.user.role, 'live:control') : false;
   const activeWorkspace: WorkspaceSummary | null =
     workspaces.find((w) => w.id === selectedWorkspaceId) ??
     (session
@@ -167,6 +201,84 @@ export function App() {
           memberCount: 1,
         }
       : null);
+
+  if (isRemoteRoute) {
+    return (
+      <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold tracking-tight">{t.title}</h1>
+            <p className="text-xs text-slate-600 dark:text-slate-400">{t.remoteHeading}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {session && workspaces.length > 1 && (
+              <select
+                aria-label={t.activeWorkspaceLabel}
+                value={selectedWorkspaceId}
+                onChange={(e) => setSelectedWorkspaceId(e.target.value)}
+                className="min-h-[40px] rounded-md border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+              >
+                {workspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              aria-label={t.language}
+              value={locale}
+              onChange={(e) => void handleLocaleChange(resolveLocale(e.target.value))}
+              className="min-h-[40px] rounded-md border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+            >
+              <option value="it">IT</option>
+              <option value="en">EN</option>
+            </select>
+            <a
+              href="/"
+              className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              {t.remoteBackToStudio}
+            </a>
+            {session && (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="min-h-[40px] whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                {t.signOut}
+              </button>
+            )}
+          </div>
+        </header>
+
+        {loading ? (
+          <p className="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-800">
+            {t.loading}
+          </p>
+        ) : !session ? (
+          <div className="mx-auto max-w-xl">
+            {needsBootstrap ? (
+              <BootstrapForm t={t} locale={locale} onAuthenticated={handleAuthenticated} />
+            ) : (
+              <AuthEntryCard t={t} locale={locale} onAuthenticated={handleAuthenticated} />
+            )}
+          </div>
+        ) : activeWorkspace ? (
+          <RemoteControlPanel
+            t={t}
+            workspaceId={activeWorkspace.id}
+            workspaceName={activeWorkspace.name}
+            allowRemoteControl={activeWorkspace.allowRemoteControl}
+            userRole={session.user.role}
+            canControlLive={canControlLive}
+            socket={directorSocket}
+          />
+        ) : null}
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-6">
@@ -231,8 +343,34 @@ export function App() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
             <div
               role="tablist"
-              className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800/80"
+              className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800/80"
             >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'live'}
+                onClick={() => setActiveTab('live')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'live'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navLive}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'remote'}
+                onClick={() => setActiveTab('remote')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'remote'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navRemote}
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -245,6 +383,58 @@ export function App() {
                 }`}
               >
                 {t.navSongs}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'schedules'}
+                onClick={() => setActiveTab('schedules')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'schedules'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navSchedules}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'bible'}
+                onClick={() => setActiveTab('bible')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'bible'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navBible}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'media'}
+                onClick={() => setActiveTab('media')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'media'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navMedia}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'themes'}
+                onClick={() => setActiveTab('themes')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                  activeTab === 'themes'
+                    ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {t.navThemes}
               </button>
               <button
                 type="button"
@@ -298,11 +488,60 @@ export function App() {
             </div>
           </div>
 
-          {activeTab === 'songs' && activeWorkspace ? (
+          {activeTab === 'live' && activeWorkspace ? (
+            <LiveControlPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              workspaceName={activeWorkspace.name}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
+          ) : activeTab === 'remote' && activeWorkspace ? (
+            <RemoteControlPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              workspaceName={activeWorkspace.name}
+              allowRemoteControl={activeWorkspace.allowRemoteControl}
+              userRole={session.user.role}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
+          ) : activeTab === 'songs' && activeWorkspace ? (
             <SongLibraryPanel
               t={t}
               workspaceId={activeWorkspace.id}
               workspaceName={activeWorkspace.name}
+              canWrite={canWriteLibrary}
+            />
+          ) : activeTab === 'schedules' && activeWorkspace ? (
+            <SchedulesPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              workspaceName={activeWorkspace.name}
+              canWrite={canWriteSchedule}
+            />
+          ) : activeTab === 'bible' && activeWorkspace ? (
+            <BiblePanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              canWrite={canWriteLibrary}
+              canWriteSchedule={canWriteSchedule}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
+          ) : activeTab === 'media' && activeWorkspace ? (
+            <MediaPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
+              canWrite={canWriteLibrary}
+              canWriteSchedule={canWriteSchedule}
+              canControlLive={canControlLive}
+              socket={directorSocket}
+            />
+          ) : activeTab === 'themes' && activeWorkspace ? (
+            <ThemesPanel
+              t={t}
+              workspaceId={activeWorkspace.id}
               canWrite={canWriteLibrary}
             />
           ) : (
@@ -316,7 +555,7 @@ export function App() {
                       <span className="font-medium text-slate-900 dark:text-white">
                         {session.user.name}
                       </span>{' '}
-                      ({session.user.email})
+                      ({formatUserIdentifier(session.user)})
                     </p>
                   </div>
                   <p className="text-xs font-medium text-sky-700 dark:text-sky-300">
@@ -348,6 +587,13 @@ export function App() {
                     onWorkspacesChanged={handleWorkspacesChanged}
                   />
 
+                  <WorkspaceBackupPanel
+                    t={t}
+                    workspaceId={activeWorkspace.id}
+                    workspaceName={activeWorkspace.name}
+                    onRestored={() => void refreshWorkspaces(activeWorkspace.id)}
+                  />
+
                   <UserManagementPanel
                     t={t}
                     currentUserId={session.user.id}
@@ -368,10 +614,35 @@ export function App() {
         </span>
         <nav className="flex flex-wrap gap-4 text-sm text-slate-700 dark:text-slate-200">
           <a href="/">{t.director}</a>
-          <a href="/display/main" target="_blank" rel="noreferrer">
+          <a
+            href={
+              activeWorkspace
+                ? `/remote?workspace=${encodeURIComponent(activeWorkspace.id)}`
+                : '/remote'
+            }
+          >
+            {t.navRemote}
+          </a>
+          <a
+            href={
+              activeWorkspace
+                ? `/display/main?workspace=${encodeURIComponent(activeWorkspace.id)}`
+                : '/display/main'
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
             {t.main}
           </a>
-          <a href="/display/stage" target="_blank" rel="noreferrer">
+          <a
+            href={
+              activeWorkspace
+                ? `/display/stage?workspace=${encodeURIComponent(activeWorkspace.id)}`
+                : '/display/stage'
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
             {t.stage}
           </a>
         </nav>

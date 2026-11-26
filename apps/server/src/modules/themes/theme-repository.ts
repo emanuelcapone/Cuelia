@@ -30,7 +30,10 @@ export interface ThemeRepository {
 
 function hydrateStyle(style: ThemeOutputStyle, workspaceId: string, fallback: ThemeOutputStyle): ThemeOutputStyle {
   const merged: ThemeOutputStyle = { ...fallback, ...style };
-  if (merged.backgroundType === 'image' && merged.backgroundImageId) {
+  if (
+    (merged.backgroundType === 'image' || merged.backgroundType === 'video') &&
+    merged.backgroundImageId
+  ) {
     merged.backgroundImageUrl = `/api/v1/media/${encodeURIComponent(merged.backgroundImageId)}/file?workspaceId=${encodeURIComponent(workspaceId)}`;
   } else {
     merged.backgroundImageUrl = null;

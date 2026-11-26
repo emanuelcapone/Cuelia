@@ -100,11 +100,18 @@ function validateSongSnapshot(raw: unknown): ScheduleSongSnapshot | null {
     const type = isSongSectionType(sec.type) ? sec.type : 'verse';
     const lyrics = cleanMultilineText(sec.lyrics, 8000);
     if (!lyrics) continue;
+    const translationLyrics = cleanMultilineText(sec.translationLyrics, 8000);
     const rawId = cleanText(sec.id, 48).replace(/[^a-zA-Z0-9_-]/g, '');
     const id = rawId && !usedIds.has(rawId) ? rawId : `sec_${randomUUID().slice(0, 8)}`;
     usedIds.add(id);
     const label = cleanText(sec.label, 60) || `Sezione ${i + 1}`;
-    sections.push({ id, type, label, lyrics });
+    sections.push({
+      id,
+      type,
+      label,
+      lyrics,
+      ...(translationLyrics ? { translationLyrics } : {}),
+    });
   }
 
   const validIds = new Set(sections.map((s) => s.id));
@@ -175,27 +182,56 @@ export function validateScheduleInput(raw: unknown):
         : null;
     const songSnapshot = kind === 'song' ? validateSongSnapshot(item.songSnapshot) : null;
     const customBody = kind === 'song' ? '' : cleanMultilineText(item.customBody, 16000);
+    const customSecondaryBody =
+      kind === 'song' ? '' : cleanMultilineText(item.customSecondaryBody, 16000);
     const themeId =
       typeof item.themeId === 'string' && item.themeId.trim().length > 0
         ? cleanText(item.themeId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
         : null;
+    const isMediaItem = kind === 'image' || kind === 'video' || kind === 'presentation';
     const mediaId =
-      kind === 'image' && typeof item.mediaId === 'string' && item.mediaId.trim().length > 0
+      isMediaItem && typeof item.mediaId === 'string' && item.mediaId.trim().length > 0
         ? cleanText(item.mediaId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
         : null;
     const rawMediaUrl = typeof item.mediaUrl === 'string' ? item.mediaUrl.trim() : '';
     const safeMediaUrl =
-      kind === 'image' &&
+      isMediaItem &&
       /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(rawMediaUrl)
         ? rawMediaUrl
         : null;
     const imageFit =
-      kind === 'image' &&
+      (kind === 'image' || kind === 'video') &&
       (item.imageFit === 'contain' || item.imageFit === 'cover' || item.imageFit === 'fill')
         ? item.imageFit
-        : kind === 'image'
+        : kind === 'image' || kind === 'video'
           ? 'contain'
           : undefined;
+    const pageCount =
+      kind === 'presentation'
+        ? Math.max(
+            1,
+            Math.min(
+              200,
+              Math.floor(
+                typeof item.pageCount === 'number' && Number.isFinite(item.pageCount)
+                  ? item.pageCount
+                  : 1,
+              ),
+            ),
+          )
+        : undefined;
+
+    const rawBgVideoId =
+      typeof item.backgroundVideoId === 'string' && item.backgroundVideoId.trim().length > 0
+        ? cleanText(item.backgroundVideoId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
+        : null;
+    const rawBgVideoUrl =
+      typeof item.backgroundVideoUrl === 'string' ? item.backgroundVideoUrl.trim() : '';
+    const safeBgVideoUrl =
+      rawBgVideoId &&
+      /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(rawBgVideoUrl)
+        ? rawBgVideoUrl
+        : null;
 
     items.push({
       id,
@@ -206,11 +242,15 @@ export function validateScheduleInput(raw: unknown):
       songId,
       songSnapshot,
       customBody,
+      ...(customSecondaryBody ? { customSecondaryBody } : {}),
       layout: validateLayout(item.layout),
       themeId,
       mediaId,
       mediaUrl: safeMediaUrl,
       ...(imageFit ? { imageFit } : {}),
+      ...(pageCount !== undefined ? { pageCount } : {}),
+      backgroundVideoId: rawBgVideoId,
+      backgroundVideoUrl: safeBgVideoUrl,
     });
   }
 

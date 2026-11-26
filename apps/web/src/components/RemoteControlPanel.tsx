@@ -371,24 +371,59 @@ export function RemoteControlPanel({
             }
           >
             {liveMode !== 'black' &&
-              liveState?.activeTheme?.mainStyle.backgroundType === 'image' &&
-              liveState.activeTheme.mainStyle.backgroundImageUrl &&
-              !currentLiveSlide?.imageUrl && (
-                <>
-                  <img
-                    src={liveState.activeTheme.mainStyle.backgroundImageUrl}
-                    alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-black"
-                    style={{ opacity: liveState.activeTheme.mainStyle.overlayOpacity }}
-                  />
-                </>
-              )}
+              (() => {
+                const bgVideoUrl =
+                  liveState?.backgroundVideoUrl ??
+                  (liveState?.activeTheme?.mainStyle.backgroundType === 'video'
+                    ? liveState.activeTheme.mainStyle.backgroundImageUrl
+                    : null);
+                const bgImageUrl =
+                  !bgVideoUrl && liveState?.activeTheme?.mainStyle.backgroundType === 'image'
+                    ? liveState.activeTheme.mainStyle.backgroundImageUrl
+                    : null;
+
+                if (bgVideoUrl && !currentLiveSlide?.imageUrl) {
+                  return (
+                    <>
+                      <video
+                        key={bgVideoUrl}
+                        src={bgVideoUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-black"
+                        style={{ opacity: liveState?.activeTheme?.mainStyle.overlayOpacity ?? 0.45 }}
+                      />
+                    </>
+                  );
+                }
+
+                if (bgImageUrl && !currentLiveSlide?.imageUrl) {
+                  return (
+                    <>
+                      <img
+                        src={bgImageUrl}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-black"
+                        style={{ opacity: liveState?.activeTheme?.mainStyle.overlayOpacity ?? 0.45 }}
+                      />
+                    </>
+                  );
+                }
+
+                return null;
+              })()}
 
             {liveMode === 'normal' && currentLiveSlide?.imageUrl ? (
               <img
@@ -396,6 +431,23 @@ export function RemoteControlPanel({
                 alt={currentLiveSlide.text || liveState?.itemTitle || ''}
                 referrerPolicy="no-referrer"
                 className={`absolute inset-0 z-10 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
+              />
+            ) : liveMode === 'normal' && currentLiveSlide?.videoUrl ? (
+              <video
+                key={`${currentLiveSlide.videoUrl}-${liveState?.videoPlayback?.commandSeq ?? 0}`}
+                src={currentLiveSlide.videoUrl}
+                autoPlay={liveState?.videoPlayback?.playing ?? true}
+                loop={liveState?.videoPlayback?.loop ?? false}
+                muted
+                playsInline
+                className={`absolute inset-0 z-10 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
+              />
+            ) : liveMode === 'normal' && currentLiveSlide?.pdfUrl ? (
+              <iframe
+                key={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}`}
+                src={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
+                title={currentLiveSlide.text || liveState?.itemTitle || 'PDF'}
+                className="absolute inset-0 z-10 h-full w-full border-0 bg-white"
               />
             ) : (
               <>
@@ -448,6 +500,65 @@ export function RemoteControlPanel({
               {t.slideNext} →
             </button>
           </div>
+
+          {/* Touch video playback controls when a standalone video item is live (RF-11) */}
+          {canControlLive &&
+            (liveState?.itemKind === 'video' || Boolean(currentLiveSlide?.videoUrl)) && (
+              <div className="grid grid-cols-2 gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 p-2.5 sm:grid-cols-4">
+                <button
+                  type="button"
+                  disabled={controlsDisabled}
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: liveState?.videoPlayback?.playing ? 'pause' : 'play',
+                    })
+                  }
+                  className="min-h-[44px] rounded bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-40"
+                >
+                  {liveState?.videoPlayback?.playing ? t.liveVideoPause : t.liveVideoPlay}
+                </button>
+                <button
+                  type="button"
+                  disabled={controlsDisabled}
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: 'restart',
+                    })
+                  }
+                  className="min-h-[44px] rounded border border-slate-300 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
+                >
+                  {t.liveVideoRestart}
+                </button>
+                <button
+                  type="button"
+                  disabled={controlsDisabled}
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: 'toggle_mute',
+                    })
+                  }
+                  className="min-h-[44px] rounded border border-slate-300 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
+                >
+                  {liveState?.videoPlayback?.muted ? t.liveVideoUnmute : t.liveVideoMute}
+                </button>
+                <button
+                  type="button"
+                  disabled={controlsDisabled}
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: 'toggle_loop',
+                    })
+                  }
+                  className="min-h-[44px] rounded border border-slate-300 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
+                >
+                  {liveState?.videoPlayback?.loop ? t.liveVideoLoopOn : t.liveVideoLoopOff}
+                </button>
+              </div>
+            )}
 
           {/* Next slide cue */}
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-slate-800 dark:bg-slate-950/60">

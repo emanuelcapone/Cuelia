@@ -1,5 +1,11 @@
 /** Contratti condivisi: nessuna dipendenza da React, Fastify o storage. */
-export type OutputProfile = 'main' | 'stage';
+export const OUTPUT_PROFILES = ['main', 'stage', 'obs', 'lyrics'] as const;
+export type OutputProfile = (typeof OUTPUT_PROFILES)[number];
+
+export function isOutputProfile(value: unknown): value is OutputProfile {
+  return typeof value === 'string' && (OUTPUT_PROFILES as readonly string[]).includes(value);
+}
+
 export type Locale = 'it' | 'en';
 export type ThemeMode = 'dark' | 'light';
 
@@ -128,6 +134,88 @@ export interface SongSection {
   type: SongSectionType;
   label: string;
   lyrics: string;
+  translationLyrics?: string;
+}
+
+const IT_TO_EN_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bgrande è la tua fedeltà\b/gi, 'Great is Your faithfulness'],
+  [/\bo dio mio padre\b/gi, 'O God my Father'],
+  [/\bnon vi è ombra di mutamento in te\b/gi, 'There is no shadow of turning with You'],
+  [/\bmattino dopo mattino nuove son le tue grazie\b/gi, 'Morning by morning new mercies I see'],
+  [/\btutto ciò che mi occorre la tua mano provvede\b/gi, 'All I have needed Your hand has provided'],
+  [/\blu[c]e del mondo\b/gi, 'Light of the world'],
+  [/\bnel buio brillasti\b/gi, 'You stepped down into darkness'],
+  [/\bapristi i miei occhi\b/gi, 'Opened my eyes let me see'],
+  [/\beccomi qui per adorarti\b/gi, 'Here I am to worship'],
+  [/\beccomi qui per prostrarmi\b/gi, 'Here I am to bow down'],
+  [/\beccomi qui per dirti che sei il mio dio\b/gi, 'Here I am to say that You are my God'],
+  [/\bsanto santo santo\b/gi, 'Holy holy holy'],
+  [/\bsignore dio onnipotente\b/gi, 'Lord God Almighty'],
+  [/\balleluia\b/gi, 'Hallelujah'],
+  [/\bti lodiamo signore\b/gi, 'We praise You Lord'],
+  [/\bti adoriamo\b/gi, 'We worship You'],
+  [/\bgesù\b/gi, 'Jesus'],
+  [/\bsignore\b/gi, 'Lord'],
+  [/\bdio\b/gi, 'God'],
+  [/\bpadre\b/gi, 'Father'],
+  [/\bspirito santo\b/gi, 'Holy Spirit'],
+  [/\bsanto\b/gi, 'Holy'],
+  [/\bgrazia\b/gi, 'grace'],
+  [/\bamore\b/gi, 'love'],
+  [/\bpace\b/gi, 'peace'],
+  [/\bsperanza\b/gi, 'hope'],
+  [/\bfedeltà\b/gi, 'faithfulness'],
+  [/\bluce\b/gi, 'light'],
+  [/\bgloria\b/gi, 'glory'],
+  [/\bcuore\b/gi, 'heart'],
+  [/\bsempre\b/gi, 'forever'],
+];
+
+const EN_TO_IT_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bgreat is your faithfulness\b/gi, 'Grande è la Tua fedeltà'],
+  [/\bgreat is thy faithfulness\b/gi, 'Grande è la Tua fedeltà'],
+  [/\bmorning by morning new mercies i see\b/gi, 'Mattino dopo mattino nuove son le Tue grazie'],
+  [/\bhere i am to worship\b/gi, 'Eccomi qui per adorarti'],
+  [/\bhere i am to bow down\b/gi, 'Eccomi qui per prostrarmi'],
+  [/\blight of the world\b/gi, 'Luce del mondo'],
+  [/\bholy holy holy\b/gi, 'Santo santo santo'],
+  [/\blord god almighty\b/gi, 'Signore Dio Onnipotente'],
+  [/\bhallelujah\b/gi, 'Alleluia'],
+  [/\bwe praise you lord\b/gi, 'Ti lodiamo Signore'],
+  [/\bwe worship you\b/gi, 'Ti adoriamo'],
+  [/\bjesus\b/gi, 'Gesù'],
+  [/\blord\b/gi, 'Signore'],
+  [/\bgod\b/gi, 'Dio'],
+  [/\bfather\b/gi, 'Padre'],
+  [/\bholy spirit\b/gi, 'Spirito Santo'],
+  [/\bholy\b/gi, 'Santo'],
+  [/\bgrace\b/gi, 'grazia'],
+  [/\blove\b/gi, 'amore'],
+  [/\bpeace\b/gi, 'pace'],
+  [/\bhope\b/gi, 'speranza'],
+  [/\bfaithfulness\b/gi, 'fedeltà'],
+  [/\blight\b/gi, 'luce'],
+  [/\bglory\b/gi, 'gloria'],
+  [/\bheart\b/gi, 'cuore'],
+  [/\bforever\b/gi, 'per sempre'],
+];
+
+export function translateWorshipText(text: string, targetLang: 'en' | 'it'): string {
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return '';
+  const rules = targetLang === 'en' ? IT_TO_EN_PHRASES : EN_TO_IT_PHRASES;
+  return normalized
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed || /^-{3,}$/.test(trimmed)) return trimmed;
+      let translated = trimmed;
+      for (const [pattern, replacement] of rules) {
+        translated = translated.replace(pattern, replacement);
+      }
+      return translated.charAt(0).toUpperCase() + translated.slice(1);
+    })
+    .join('\n');
 }
 
 export interface Song {
@@ -190,6 +278,7 @@ export const DEFAULT_SLIDE_LAYOUT: SlideLayoutConfig = {
 export interface Slide {
   id: string;
   text: string;
+  secondaryText?: string;
   sectionId?: string;
   sectionLabel?: string;
   sectionType?: SongSectionType;
@@ -197,6 +286,9 @@ export interface Slide {
   totalSlides?: number;
   imageUrl?: string;
   imageFit?: ImageFitMode;
+  videoUrl?: string;
+  pdfUrl?: string;
+  pdfPage?: number;
 }
 
 function splitTextIntoSlideChunks(rawText: string, layout: SlideLayoutConfig): string[] {
@@ -251,10 +343,15 @@ export function generateSongSlides(
     const section = byId.get(secId);
     if (!section) continue;
     const chunks = splitTextIntoSlideChunks(section.lyrics, layout);
+    const secondaryChunks = section.translationLyrics
+      ? splitTextIntoSlideChunks(section.translationLyrics, layout)
+      : [];
     for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+      const secondaryText = secondaryChunks[chunkIndex];
       slides.push({
         id: `${section.id}_${seqIndex}_${chunkIndex}`,
         text: chunks[chunkIndex]!,
+        ...(secondaryText ? { secondaryText } : {}),
         sectionId: section.id,
         sectionLabel: section.label,
         sectionType: section.type,
@@ -273,27 +370,55 @@ export function generateCustomSlides(
   body: string,
   label: string,
   layout: SlideLayoutConfig = DEFAULT_SLIDE_LAYOUT,
+  secondaryBody?: string,
 ): Slide[] {
   const chunks = splitTextIntoSlideChunks(body, layout);
-  return chunks.map((text, idx) => ({
-    id: `custom_${idx}`,
-    text,
-    sectionLabel: label,
-    slideNumber: idx + 1,
-    totalSlides: chunks.length,
-  }));
+  const secondaryChunks = secondaryBody ? splitTextIntoSlideChunks(secondaryBody, layout) : [];
+  return chunks.map((text, idx) => {
+    const secondaryText = secondaryChunks[idx];
+    return {
+      id: `custom_${idx}`,
+      text,
+      ...(secondaryText ? { secondaryText } : {}),
+      sectionLabel: label,
+      slideNumber: idx + 1,
+      totalSlides: chunks.length,
+    };
+  });
 }
 
 /* ── RF-06: Themes & output-specific styling ──────────────────────────────── */
 
-export const THEME_FONT_FAMILIES = ['sans', 'serif', 'mono', 'display'] as const;
+export const THEME_FONT_FAMILIES = [
+  'sans',
+  'humanist',
+  'geometric',
+  'serif',
+  'editorial',
+  'slab',
+  'display',
+  'condensed',
+  'rounded',
+  'mono',
+] as const;
 export type ThemeFontFamily = (typeof THEME_FONT_FAMILIES)[number];
 
-export const THEME_BACKGROUND_TYPES = ['solid', 'gradient', 'image'] as const;
+export const THEME_BACKGROUND_TYPES = ['solid', 'gradient', 'image', 'video'] as const;
 export type ThemeBackgroundType = (typeof THEME_BACKGROUND_TYPES)[number];
 
 export const IMAGE_FIT_MODES = ['contain', 'cover', 'fill'] as const;
 export type ImageFitMode = (typeof IMAGE_FIT_MODES)[number];
+
+export const THEME_FONT_WEIGHTS = ['normal', 'semibold', 'bold'] as const;
+export type ThemeFontWeight = (typeof THEME_FONT_WEIGHTS)[number];
+
+export const THEME_LETTER_SPACINGS = ['tight', 'normal', 'wide'] as const;
+export type ThemeLetterSpacing = (typeof THEME_LETTER_SPACINGS)[number];
+
+export const THEME_VERTICAL_ALIGNS = ['top', 'center', 'bottom'] as const;
+export type ThemeVerticalAlign = (typeof THEME_VERTICAL_ALIGNS)[number];
+
+export const THEME_FADE_DURATIONS_MS = [0, 300, 600, 1000] as const;
 
 export function isThemeFontFamily(value: unknown): value is ThemeFontFamily {
   return typeof value === 'string' && (THEME_FONT_FAMILIES as readonly string[]).includes(value);
@@ -305,6 +430,30 @@ export function isThemeBackgroundType(value: unknown): value is ThemeBackgroundT
 
 export function isImageFitMode(value: unknown): value is ImageFitMode {
   return typeof value === 'string' && (IMAGE_FIT_MODES as readonly string[]).includes(value);
+}
+
+export function isThemeFontWeight(value: unknown): value is ThemeFontWeight {
+  return typeof value === 'string' && (THEME_FONT_WEIGHTS as readonly string[]).includes(value);
+}
+
+export function isThemeLetterSpacing(value: unknown): value is ThemeLetterSpacing {
+  return (
+    typeof value === 'string' && (THEME_LETTER_SPACINGS as readonly string[]).includes(value)
+  );
+}
+
+export function isThemeVerticalAlign(value: unknown): value is ThemeVerticalAlign {
+  return (
+    typeof value === 'string' && (THEME_VERTICAL_ALIGNS as readonly string[]).includes(value)
+  );
+}
+
+export function isVideoMimeType(mimeType: string | null | undefined): boolean {
+  return typeof mimeType === 'string' && mimeType.toLowerCase().startsWith('video/');
+}
+
+export function isPdfMimeType(mimeType: string | null | undefined): boolean {
+  return typeof mimeType === 'string' && mimeType.toLowerCase() === 'application/pdf';
 }
 
 export interface ThemeOutputStyle {
@@ -324,6 +473,11 @@ export interface ThemeOutputStyle {
   textShadow: boolean;
   showSectionLabel: boolean;
   showReference: boolean;
+  fontWeight?: ThemeFontWeight;
+  fontItalic?: boolean;
+  letterSpacing?: ThemeLetterSpacing;
+  verticalAlign?: ThemeVerticalAlign;
+  fadeDurationMs?: number;
 }
 
 export const DEFAULT_MAIN_THEME_STYLE: ThemeOutputStyle = {
@@ -343,6 +497,11 @@ export const DEFAULT_MAIN_THEME_STYLE: ThemeOutputStyle = {
   textShadow: true,
   showSectionLabel: false,
   showReference: true,
+  fontWeight: 'semibold',
+  fontItalic: false,
+  letterSpacing: 'normal',
+  verticalAlign: 'center',
+  fadeDurationMs: 600,
 };
 
 export const DEFAULT_STAGE_THEME_STYLE: ThemeOutputStyle = {
@@ -362,7 +521,210 @@ export const DEFAULT_STAGE_THEME_STYLE: ThemeOutputStyle = {
   textShadow: false,
   showSectionLabel: true,
   showReference: true,
+  fontWeight: 'semibold',
+  fontItalic: false,
+  letterSpacing: 'normal',
+  verticalAlign: 'center',
+  fadeDurationMs: 300,
 };
+
+export interface ThemePresetDefinition {
+  id: string;
+  name: Record<Locale, string>;
+  description: Record<Locale, string>;
+  mainStyle: ThemeOutputStyle;
+  stageStyle: ThemeOutputStyle;
+}
+
+export const THEME_PRESETS: readonly ThemePresetDefinition[] = [
+  {
+    id: 'midnight_sky',
+    name: { it: 'Notte Stellata', en: 'Midnight Sky' },
+    description: {
+      it: 'Sfumatura blu notte profonda con testo bianco nitido e dissolvenza morbida.',
+      en: 'Deep midnight blue gradient with crisp white lyrics and smooth fade.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'gradient',
+      backgroundColor: '#020617',
+      backgroundGradientEnd: '#1e3a8a',
+      textColor: '#ffffff',
+      accentColor: '#38bdf8',
+      fontFamily: 'sans',
+      fontWeight: 'semibold',
+      fadeDurationMs: 600,
+    },
+    stageStyle: { ...DEFAULT_STAGE_THEME_STYLE },
+  },
+  {
+    id: 'sunday_gold',
+    name: { it: 'Oro Liturgico', en: 'Liturgical Gold' },
+    description: {
+      it: 'Toni caldi antracite e ambra dorata con carattere serif editoriale.',
+      en: 'Warm charcoal and golden amber tones with editorial serif typography.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'gradient',
+      backgroundColor: '#1c1917',
+      backgroundGradientEnd: '#451a03',
+      textColor: '#fef3c7',
+      accentColor: '#fbbf24',
+      fontFamily: 'editorial',
+      fontWeight: 'semibold',
+      lineHeight: 1.25,
+      fadeDurationMs: 600,
+    },
+    stageStyle: {
+      ...DEFAULT_STAGE_THEME_STYLE,
+      accentColor: '#fbbf24',
+    },
+  },
+  {
+    id: 'emerald_forest',
+    name: { it: 'Smeraldo Bosco', en: 'Emerald Forest' },
+    description: {
+      it: 'Sfumatura verde bosco profondo con font umanista ad alta leggibilità.',
+      en: 'Deep forest emerald gradient with highly readable humanist type.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'gradient',
+      backgroundColor: '#022c22',
+      backgroundGradientEnd: '#064e3b',
+      textColor: '#ecfdf5',
+      accentColor: '#34d399',
+      fontFamily: 'humanist',
+      fontWeight: 'semibold',
+      fadeDurationMs: 600,
+    },
+    stageStyle: {
+      ...DEFAULT_STAGE_THEME_STYLE,
+      accentColor: '#34d399',
+    },
+  },
+  {
+    id: 'acoustic_amber',
+    name: { it: 'Ambra Acustico', en: 'Acoustic Amber' },
+    description: {
+      it: 'Atmosfera intima terracotta e bronzo con font slab serif e dissolvenza lenta.',
+      en: 'Intimate terracotta and bronze atmosphere with slab serif type and slow fade.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'gradient',
+      backgroundColor: '#27120b',
+      backgroundGradientEnd: '#7c2d12',
+      textColor: '#ffedd5',
+      accentColor: '#fb923c',
+      fontFamily: 'slab',
+      fontWeight: 'semibold',
+      fadeDurationMs: 1000,
+    },
+    stageStyle: {
+      ...DEFAULT_STAGE_THEME_STYLE,
+      accentColor: '#fb923c',
+    },
+  },
+  {
+    id: 'royal_velvet',
+    name: { it: 'Velluto Imperiale', en: 'Royal Velvet' },
+    description: {
+      it: 'Viola intenso e indaco con carattere geometrico moderno.',
+      en: 'Deep purple and indigo gradient paired with geometric sans typography.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'gradient',
+      backgroundColor: '#1e1b4b',
+      backgroundGradientEnd: '#4c1d95',
+      textColor: '#f5f3ff',
+      accentColor: '#c084fc',
+      fontFamily: 'geometric',
+      fontWeight: 'bold',
+      letterSpacing: 'wide',
+      fadeDurationMs: 600,
+    },
+    stageStyle: {
+      ...DEFAULT_STAGE_THEME_STYLE,
+      accentColor: '#c084fc',
+    },
+  },
+  {
+    id: 'high_contrast_arena',
+    name: { it: 'Sala Grande Alto Contrasto', en: 'High-Contrast Arena' },
+    description: {
+      it: 'Nero assoluto e testo bianco condensato ad alto impatto per grandi distanze.',
+      en: 'Pure black with bold condensed typography for maximum legibility at long distances.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'solid',
+      backgroundColor: '#000000',
+      backgroundGradientEnd: '#000000',
+      textColor: '#ffffff',
+      accentColor: '#facc15',
+      fontFamily: 'condensed',
+      fontWeight: 'bold',
+      fontSizeScale: 1.15,
+      letterSpacing: 'wide',
+      fadeDurationMs: 300,
+    },
+    stageStyle: {
+      ...DEFAULT_STAGE_THEME_STYLE,
+      backgroundColor: '#000000',
+      accentColor: '#facc15',
+      fontSizeScale: 1.1,
+    },
+  },
+  {
+    id: 'cinema_lower_third',
+    name: { it: 'Cinema Sottotitoli (In basso)', en: 'Cinema Lower-Third' },
+    description: {
+      it: 'Testo posizionato nel terzo inferiore, ideale per streaming OBS e sfondi video.',
+      en: 'Lyrics anchored in the lower third, ideal for OBS streaming and video backdrops.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'gradient',
+      backgroundColor: '#090d16',
+      backgroundGradientEnd: '#1e293b',
+      overlayOpacity: 0.35,
+      textColor: '#ffffff',
+      accentColor: '#38bdf8',
+      fontFamily: 'geometric',
+      fontWeight: 'bold',
+      fontSizeScale: 0.9,
+      paddingPercent: 5,
+      verticalAlign: 'bottom',
+      textShadow: true,
+      fadeDurationMs: 600,
+    },
+    stageStyle: { ...DEFAULT_STAGE_THEME_STYLE },
+  },
+  {
+    id: 'daylight_conference',
+    name: { it: 'Luce Diurna / Conferenza', en: 'Daylight Conference' },
+    description: {
+      it: 'Sfondo avorio chiaro ad alta luminosità per sale molto illuminate con testo ardesia scuro.',
+      en: 'Bright ivory background with deep slate text for well-lit rooms and conferences.',
+    },
+    mainStyle: {
+      ...DEFAULT_MAIN_THEME_STYLE,
+      backgroundType: 'gradient',
+      backgroundColor: '#f8fafc',
+      backgroundGradientEnd: '#e2e8f0',
+      textColor: '#0f172a',
+      accentColor: '#0284c7',
+      fontFamily: 'serif',
+      fontWeight: 'semibold',
+      textShadow: false,
+      fadeDurationMs: 600,
+    },
+    stageStyle: { ...DEFAULT_STAGE_THEME_STYLE },
+  },
+];
 
 export interface PresentationTheme {
   id: string;
@@ -427,7 +789,7 @@ export interface BiblePassageResult {
 
 export type BibleImportFormat = 'auto' | 'json' | 'zefania_xml' | 'osis_xml';
 
-/* ── RF-08: Media / Image library ─────────────────────────────────────────── */
+/* ── RF-08: Media / Image & Video library ─────────────────────────────────── */
 
 export interface MediaAsset {
   id: string;
@@ -445,9 +807,16 @@ export interface MediaAsset {
   updatedAt: string;
 }
 
-/* ── RF-03: Schedules & schedule-local item snapshots ─────────────────────── */
+/* ── RF-03 & RF-11: Schedules, media items, video playback & presentations ─ */
 
-export const SCHEDULE_ITEM_KINDS = ['song', 'custom_text', 'bible', 'image'] as const;
+export const SCHEDULE_ITEM_KINDS = [
+  'song',
+  'custom_text',
+  'bible',
+  'image',
+  'video',
+  'presentation',
+] as const;
 export type ScheduleItemKind = (typeof SCHEDULE_ITEM_KINDS)[number];
 
 export function isScheduleItemKind(value: unknown): value is ScheduleItemKind {
@@ -471,11 +840,15 @@ export interface ScheduleItem {
   songId: string | null;
   songSnapshot: ScheduleSongSnapshot | null;
   customBody: string;
+  customSecondaryBody?: string;
   layout: SlideLayoutConfig;
   themeId?: string | null;
   mediaId?: string | null;
   mediaUrl?: string | null;
   imageFit?: ImageFitMode;
+  backgroundVideoId?: string | null;
+  backgroundVideoUrl?: string | null;
+  pageCount?: number;
 }
 
 export interface Schedule {
@@ -504,6 +877,7 @@ export function generateScheduleItemSlides(item: ScheduleItem): Slide[] {
       {
         id: `image_${item.id}`,
         text: item.customBody || '',
+        ...(item.customSecondaryBody ? { secondaryText: item.customSecondaryBody } : {}),
         sectionLabel: item.title,
         slideNumber: 1,
         totalSlides: 1,
@@ -512,19 +886,66 @@ export function generateScheduleItemSlides(item: ScheduleItem): Slide[] {
       },
     ];
   }
+  if (item.kind === 'video' && item.mediaUrl) {
+    return [
+      {
+        id: `video_${item.id}`,
+        text: item.customBody || item.title,
+        ...(item.customSecondaryBody ? { secondaryText: item.customSecondaryBody } : {}),
+        sectionLabel: item.title,
+        slideNumber: 1,
+        totalSlides: 1,
+        videoUrl: item.mediaUrl,
+        imageFit: item.imageFit ?? 'contain',
+      },
+    ];
+  }
+  if (item.kind === 'presentation' && item.mediaUrl) {
+    const pages = Math.max(1, Math.min(200, Math.floor(item.pageCount || 1)));
+    const slides: Slide[] = [];
+    for (let p = 1; p <= pages; p += 1) {
+      slides.push({
+        id: `pdf_${item.id}_${p}`,
+        text: `${item.title} — #${p}`,
+        sectionLabel: `${item.title} (${p}/${pages})`,
+        slideNumber: p,
+        totalSlides: pages,
+        pdfUrl: item.mediaUrl,
+        pdfPage: p,
+      });
+    }
+    return slides;
+  }
   if (item.kind === 'song' && item.songSnapshot) {
     return generateSongSlides(item.songSnapshot.sections, item.songSnapshot.order, item.layout);
   }
-  return generateCustomSlides(item.customBody, item.title, item.layout);
+  return generateCustomSlides(
+    item.customBody,
+    item.title,
+    item.layout,
+    item.customSecondaryBody,
+  );
 }
 
 export function biblePassageToScheduleItem(
   passage: BiblePassageResult,
-  options: { versesPerSlide?: number; showVerseNumbers?: boolean; itemId?: string } = {},
+  options: {
+    versesPerSlide?: number;
+    showVerseNumbers?: boolean;
+    itemId?: string;
+    secondaryPassage?: BiblePassageResult | null;
+  } = {},
 ): ScheduleItem {
   const perSlide = Math.max(1, Math.min(6, Math.floor(options.versesPerSlide ?? 2)));
   const showNumbers = options.showVerseNumbers ?? true;
   const groups: string[] = [];
+  const secondaryGroups: string[] = [];
+  const secondaryByVerse = new Map<number, string>();
+  if (options.secondaryPassage) {
+    for (const v of options.secondaryPassage.verses) {
+      secondaryByVerse.set(v.verse, v.text);
+    }
+  }
 
   for (let i = 0; i < passage.verses.length; i += perSlide) {
     const slice = passage.verses.slice(i, i + perSlide);
@@ -532,17 +953,39 @@ export function biblePassageToScheduleItem(
       .map((v) => (showNumbers ? `${v.verse} ${v.text}` : v.text))
       .join('\n');
     if (block) groups.push(block);
+
+    if (options.secondaryPassage) {
+      const secBlock = slice
+        .map((v) => {
+          const secText = secondaryByVerse.get(v.verse);
+          if (!secText) return '';
+          return showNumbers ? `${v.verse} ${secText}` : secText;
+        })
+        .filter(Boolean)
+        .join('\n');
+      secondaryGroups.push(secBlock);
+    }
   }
+
+  const hasSecondary = secondaryGroups.some((g) => g.length > 0);
+  const subtitleCode =
+    hasSecondary && options.secondaryPassage
+      ? `${passage.translationCode} + ${options.secondaryPassage.translationCode}`
+      : passage.translationCode;
 
   return {
     id: options.itemId ?? `bible_${passage.bookId}_${passage.chapter}_${passage.startVerse}`,
     kind: 'bible',
     title: passage.reference,
-    subtitle: `${passage.reference} (${passage.translationCode})`,
-    notes: passage.translationName,
+    subtitle: `${passage.reference} (${subtitleCode})`,
+    notes:
+      hasSecondary && options.secondaryPassage
+        ? `${passage.translationName} / ${options.secondaryPassage.translationName}`
+        : passage.translationName,
     songId: null,
     songSnapshot: null,
     customBody: groups.join('\n---\n'),
+    ...(hasSecondary ? { customSecondaryBody: secondaryGroups.join('\n---\n') } : {}),
     layout: {
       ...DEFAULT_SLIDE_LAYOUT,
       maxLinesPerSlide: 8,
@@ -557,8 +1000,47 @@ export function biblePassageToScheduleItem(
 
 export function mediaAssetToScheduleItem(
   asset: MediaAsset,
-  options: { itemId?: string } = {},
+  options: { itemId?: string; pageCount?: number } = {},
 ): ScheduleItem {
+  if (isVideoMimeType(asset.mimeType)) {
+    return {
+      id: options.itemId ?? `vid_${asset.id}`,
+      kind: 'video',
+      title: asset.title,
+      subtitle: asset.fileName,
+      notes: '',
+      songId: null,
+      songSnapshot: null,
+      customBody: '',
+      layout: { ...DEFAULT_SLIDE_LAYOUT },
+      themeId: null,
+      mediaId: asset.id,
+      mediaUrl: asset.url,
+      imageFit: asset.fitMode,
+    };
+  }
+  if (isPdfMimeType(asset.mimeType)) {
+    const detectedPages = asset.width > 0 ? asset.width : 1;
+    const pageCount = Math.max(
+      1,
+      Math.min(200, Math.floor(options.pageCount ?? detectedPages)),
+    );
+    return {
+      id: options.itemId ?? `pdf_${asset.id}`,
+      kind: 'presentation',
+      title: asset.title,
+      subtitle: asset.fileName,
+      notes: '',
+      songId: null,
+      songSnapshot: null,
+      customBody: '',
+      layout: { ...DEFAULT_SLIDE_LAYOUT },
+      themeId: null,
+      mediaId: asset.id,
+      mediaUrl: asset.url,
+      pageCount,
+    };
+  }
   return {
     id: options.itemId ?? `img_${asset.id}`,
     kind: 'image',
@@ -576,13 +1058,267 @@ export function mediaAssetToScheduleItem(
   };
 }
 
-/* ── RF-04, RF-05 & RF-10: Live session state, commands & display registry ── */
+/* ── RF-04, RF-05, RF-10 & RF-11: Live state, video playback, countdown & OBS ─ */
 
 export const LIVE_OUTPUT_MODES = ['normal', 'black', 'clear', 'logo'] as const;
 export type LiveOutputMode = (typeof LIVE_OUTPUT_MODES)[number];
 
 export function isLiveOutputMode(value: unknown): value is LiveOutputMode {
   return typeof value === 'string' && (LIVE_OUTPUT_MODES as readonly string[]).includes(value);
+}
+
+export const VIDEO_CONTROL_ACTIONS = [
+  'play',
+  'pause',
+  'restart',
+  'toggle_mute',
+  'toggle_loop',
+] as const;
+export type VideoControlAction = (typeof VIDEO_CONTROL_ACTIONS)[number];
+
+export function isVideoControlAction(value: unknown): value is VideoControlAction {
+  return typeof value === 'string' && (VIDEO_CONTROL_ACTIONS as readonly string[]).includes(value);
+}
+
+export interface LiveVideoPlaybackState {
+  playing: boolean;
+  muted: boolean;
+  loop: boolean;
+  commandSeq: number;
+  lastAction: VideoControlAction | 'init';
+}
+
+export type CountdownCommandAction = 'start' | 'pause' | 'resume' | 'reset' | 'stop';
+
+export interface LiveCountdownState {
+  active: boolean;
+  running: boolean;
+  label: string;
+  targetIso: string | null;
+  remainingSeconds: number;
+  durationSeconds: number;
+  showOnMain: boolean;
+  showOnStage: boolean;
+}
+
+export interface LiveAnnouncementState {
+  active: boolean;
+  text: string;
+  style: 'banner' | 'ticker';
+  position: 'bottom' | 'top';
+}
+
+/* ── RF-12: Intelligent slide automation & speech-to-slide matching ───────── */
+
+export const AUTOMATION_MODES = ['off', 'assist', 'auto'] as const;
+export type AutomationMode = (typeof AUTOMATION_MODES)[number];
+
+export function isAutomationMode(value: unknown): value is AutomationMode {
+  return typeof value === 'string' && (AUTOMATION_MODES as readonly string[]).includes(value);
+}
+
+export const STT_PROVIDERS = [
+  'browser_speech',
+  'local_whisper',
+  'gemini_live',
+  'manual_feed',
+] as const;
+export type SttProviderId = (typeof STT_PROVIDERS)[number];
+
+export function isSttProviderId(value: unknown): value is SttProviderId {
+  return typeof value === 'string' && (STT_PROVIDERS as readonly string[]).includes(value);
+}
+
+export interface LiveAutomationState {
+  mode: AutomationMode;
+  provider: SttProviderId;
+  language: string;
+  confidenceThreshold: number;
+  allowSectionJumps: boolean;
+  lastTranscript: string;
+  matchedSlideIndex: number | null;
+  matchedSectionLabel: string | null;
+  confidence: number;
+  predictedNextSlideIndex: number | null;
+  predictedNextSectionLabel: string | null;
+  autoAdvanced: boolean;
+  autoAdvanceCount: number;
+  updatedAt: string | null;
+}
+
+export const DEFAULT_LIVE_AUTOMATION_STATE: LiveAutomationState = {
+  mode: 'off',
+  provider: 'browser_speech',
+  language: 'it-IT',
+  confidenceThreshold: 0.6,
+  allowSectionJumps: true,
+  lastTranscript: '',
+  matchedSlideIndex: null,
+  matchedSectionLabel: null,
+  confidence: 0,
+  predictedNextSlideIndex: null,
+  predictedNextSectionLabel: null,
+  autoAdvanced: false,
+  autoAdvanceCount: 0,
+  updatedAt: null,
+};
+
+export interface TranscriptSlideMatchResult {
+  matchedSlideIndex: number | null;
+  matchedSectionLabel: string | null;
+  confidence: number;
+  predictedNextSlideIndex: number | null;
+  predictedNextSectionLabel: string | null;
+}
+
+function normalizeLyricTokens(input: string): string[] {
+  const cleaned = input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ');
+  return cleaned
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2);
+}
+
+function buildBigrams(tokens: string[]): Set<string> {
+  const set = new Set<string>();
+  for (let i = 0; i < tokens.length - 1; i += 1) {
+    set.add(`${tokens[i]} ${tokens[i + 1]}`);
+  }
+  return set;
+}
+
+function buildCharTrigrams(tokens: string[]): Set<string> {
+  const joined = tokens.join(' ');
+  const set = new Set<string>();
+  for (let i = 0; i <= joined.length - 3; i += 1) {
+    set.add(joined.slice(i, i + 3));
+  }
+  return set;
+}
+
+export function matchTranscriptToSlides(
+  transcript: string,
+  slides: Slide[],
+  currentSlideIndex: number,
+  options: { allowSectionJumps?: boolean } = {},
+): TranscriptSlideMatchResult {
+  const allowSectionJumps = options.allowSectionJumps ?? true;
+  const queryTokens = normalizeLyricTokens(transcript);
+  if (queryTokens.length === 0 || slides.length === 0) {
+    return {
+      matchedSlideIndex: null,
+      matchedSectionLabel: null,
+      confidence: 0,
+      predictedNextSlideIndex: null,
+      predictedNextSectionLabel: null,
+    };
+  }
+
+  const queryTokenSet = new Set(queryTokens);
+  const queryBigrams = buildBigrams(queryTokens);
+  const queryTrigrams = buildCharTrigrams(queryTokens);
+
+  let bestIndex: number | null = null;
+  let bestScore = 0;
+
+  for (let idx = 0; idx < slides.length; idx += 1) {
+    if (!allowSectionJumps && idx !== currentSlideIndex && idx !== currentSlideIndex + 1) {
+      continue;
+    }
+    const slide = slides[idx];
+    if (!slide || !slide.text) continue;
+    const slideTokens = normalizeLyricTokens(slide.text);
+    if (slideTokens.length === 0) continue;
+
+    const slideTokenSet = new Set(slideTokens);
+    let tokenMatches = 0;
+    for (const tok of queryTokenSet) {
+      if (slideTokenSet.has(tok)) {
+        tokenMatches += 1;
+      }
+    }
+
+    const queryCoverage = tokenMatches / queryTokenSet.size;
+    const slideCoverage = tokenMatches / slideTokenSet.size;
+
+    let bigramScore = 0;
+    if (queryBigrams.size > 0 && slideTokens.length > 1) {
+      const slideBigrams = buildBigrams(slideTokens);
+      let bgMatches = 0;
+      for (const bg of queryBigrams) {
+        if (slideBigrams.has(bg)) bgMatches += 1;
+      }
+      bigramScore = bgMatches / queryBigrams.size;
+    }
+
+    let trigramScore = 0;
+    if (queryTrigrams.size > 0) {
+      const slideTrigrams = buildCharTrigrams(slideTokens);
+      let triMatches = 0;
+      for (const tri of queryTrigrams) {
+        if (slideTrigrams.has(tri)) triMatches += 1;
+      }
+      const unionSize = queryTrigrams.size + slideTrigrams.size - triMatches;
+      trigramScore = unionSize > 0 ? triMatches / unionSize : 0;
+    }
+
+    // Weighted lexical similarity
+    let score =
+      queryCoverage * 0.45 + slideCoverage * 0.25 + bigramScore * 0.2 + trigramScore * 0.1;
+
+    // Contextual prior: reward natural progression to next slide or staying on current slide
+    if (tokenMatches > 0 || trigramScore > 0.25) {
+      if (idx === currentSlideIndex + 1) {
+        score += 0.08;
+      } else if (idx === currentSlideIndex) {
+        score += 0.04;
+      }
+    }
+
+    const clampedScore = Math.min(1, Number(score.toFixed(3)));
+    if (clampedScore > bestScore) {
+      bestScore = clampedScore;
+      bestIndex = idx;
+    }
+  }
+
+  if (bestIndex === null || bestScore < 0.18) {
+    return {
+      matchedSlideIndex: null,
+      matchedSectionLabel: null,
+      confidence: 0,
+      predictedNextSlideIndex: null,
+      predictedNextSectionLabel: null,
+    };
+  }
+
+  const matchedSlide = slides[bestIndex] ?? null;
+  let predictedNextSlideIndex: number | null = null;
+  if (bestIndex + 1 < slides.length) {
+    predictedNextSlideIndex = bestIndex + 1;
+  } else {
+    // At end of song, predict probable chorus reprise if a chorus slide exists
+    const chorusIdx = slides.findIndex((s) =>
+      /ritornello|chorus|coro|refrain/i.test(s.sectionLabel ?? ''),
+    );
+    if (chorusIdx >= 0 && chorusIdx !== bestIndex) {
+      predictedNextSlideIndex = chorusIdx;
+    }
+  }
+  const predictedSlide =
+    predictedNextSlideIndex !== null ? (slides[predictedNextSlideIndex] ?? null) : null;
+
+  return {
+    matchedSlideIndex: bestIndex,
+    matchedSectionLabel: matchedSlide?.sectionLabel ?? null,
+    confidence: bestScore,
+    predictedNextSlideIndex,
+    predictedNextSectionLabel: predictedSlide?.sectionLabel ?? null,
+  };
 }
 
 export interface ConnectedDisplay {
@@ -606,6 +1342,12 @@ export interface LiveStateSnapshot {
   slideIndex: number;
   layout: SlideLayoutConfig;
   activeTheme: PresentationTheme | null;
+  backgroundVideoUrl?: string | null;
+  videoPlayback?: LiveVideoPlaybackState | null;
+  countdown?: LiveCountdownState | null;
+  announcement?: LiveAnnouncementState | null;
+  automation?: LiveAutomationState | null;
+  showSubtitles?: boolean;
   outputMode: LiveOutputMode;
   logoTitle: string;
   stageMessage: string;
@@ -620,6 +1362,13 @@ export type LiveCommandAction =
   | 'goto'
   | 'set_mode'
   | 'set_theme'
+  | 'set_background_video'
+  | 'control_video'
+  | 'set_countdown'
+  | 'set_announcement'
+  | 'set_automation'
+  | 'ingest_transcript'
+  | 'set_subtitles'
   | 'set_stage_message'
   | 'clear_live'
   | 'assign_display_profile';
@@ -633,6 +1382,36 @@ export interface LiveCommandPayload {
   slideIndex?: number;
   outputMode?: LiveOutputMode;
   themeId?: string | null;
+  backgroundVideoUrl?: string | null;
+  videoControl?: VideoControlAction;
+  countdown?: {
+    command?: CountdownCommandAction;
+    label?: string;
+    durationSeconds?: number;
+    showOnMain?: boolean;
+    showOnStage?: boolean;
+  };
+  announcement?: {
+    active?: boolean;
+    text?: string;
+    style?: 'banner' | 'ticker';
+    position?: 'bottom' | 'top';
+  } | null;
+  automation?: {
+    mode?: AutomationMode;
+    provider?: SttProviderId;
+    language?: string;
+    confidenceThreshold?: number;
+    allowSectionJumps?: boolean;
+  };
+  transcript?:
+    | {
+        text: string;
+        final?: boolean;
+        provider?: SttProviderId;
+      }
+    | string;
+  showSubtitles?: boolean;
   stageMessage?: string;
   displayId?: string;
   profile?: OutputProfile;
@@ -647,6 +1426,7 @@ export interface LiveCommandAck {
 }
 
 export interface SpeechToTextProvider {
+  readonly id?: SttProviderId;
   transcribe(
     audio: AsyncIterable<Uint8Array>,
     signal: AbortSignal,

@@ -45,7 +45,7 @@ export function buildSongSearchText(data: {
     data.title,
     data.author,
     ...data.tags,
-    ...data.sections.map((s) => `${s.label} ${s.lyrics}`),
+    ...data.sections.map((s) => `${s.label} ${s.lyrics} ${s.translationLyrics ?? ''}`),
   ];
   return normalizeSearchText(parts.join(' '));
 }
@@ -134,11 +134,18 @@ export function validateSongInput(raw: unknown):
     if (!lyrics) {
       return { ok: false, message: `Section ${i + 1} must contain lyrics.` };
     }
+    const translationLyrics = cleanMultilineText(sec.translationLyrics, 8000);
     const rawId = cleanText(sec.id, 48).replace(/[^a-zA-Z0-9_-]/g, '');
     const id = rawId && !usedIds.has(rawId) ? rawId : `sec_${randomUUID().slice(0, 8)}`;
     usedIds.add(id);
     const label = cleanText(sec.label, 60) || defaultSectionLabel(type, i + 1);
-    sections.push({ id, type, label, lyrics });
+    sections.push({
+      id,
+      type,
+      label,
+      lyrics,
+      ...(translationLyrics ? { translationLyrics } : {}),
+    });
   }
 
   const validIds = new Set(sections.map((s) => s.id));

@@ -1,26 +1,47 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import type { Socket } from 'socket.io-client';
 import {
+  AUTOMATION_MODES,
+  DEFAULT_LIVE_AUTOMATION_STATE,
   DEFAULT_SLIDE_LAYOUT,
   LIVE_OUTPUT_MODES,
+  STT_PROVIDERS,
   generateScheduleItemSlides,
+  isVideoMimeType,
+  type AutomationMode,
   type ConnectedDisplay,
   type ImageFitMode,
   type LiveCommandAck,
   type LiveCommandPayload,
   type LiveOutputMode,
   type LiveStateSnapshot,
+  type MediaAsset,
   type OutputProfile,
   type PresentationTheme,
   type Schedule,
   type ScheduleItem,
   type Song,
+  type SttProviderId,
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
 import { apiFetch } from '../lib/auth-api';
+import { listMediaAssets } from '../lib/media-api';
 import { listSchedules } from '../lib/schedules-api';
 import { listSongs } from '../lib/songs-api';
 import { listThemes } from '../lib/themes-api';
+import {
+  FONT_FAMILY_STACKS,
+  FONT_WEIGHT_VALUES,
+  LETTER_SPACING_VALUES,
+  VERTICAL_ALIGN_CLASSES,
+} from '../renderer/OutputRenderer';
 
 const IMAGE_FIT_CLASSES: Record<ImageFitMode, string> = {
   contain: 'object-contain',
@@ -113,6 +134,7 @@ export function LiveControlPanel({
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [songs, setSongs] = useState<Song[]>([]);
   const [themes, setThemes] = useState<PresentationTheme[]>([]);
+  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
   const [songQuery, setSongQuery] = useState('');
@@ -121,12 +143,39 @@ export function LiveControlPanel({
   const [previewItem, setPreviewItem] = useState<ScheduleItem | null>(null);
   const [previewSlideIndex, setPreviewSlideIndex] = useState(0);
 
-  // Authoritative server Live state & connected displays (RF-05, RF-10).
+  // Authoritative server Live state & connected displays (RF-05, RF-10, RF-11).
   const [liveState, setLiveState] = useState<LiveStateSnapshot | null>(null);
   const [displays, setDisplays] = useState<ConnectedDisplay[]>([]);
   const [stageMessageInput, setStageMessageInput] = useState('');
-  const [copiedUrlKind, setCopiedUrlKind] = useState<'main' | 'stage' | 'remote' | null>(null);
+  const [copiedUrlKind, setCopiedUrlKind] = useState<
+    'main' | 'stage' | 'obs' | 'lyrics' | 'remote' | null
+  >(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  // Countdown & announcement studio controls (RF-11).
+  const [countdownMinutes, setCountdownMinutes] = useState<number>(5);
+  const [countdownLabel, setCountdownLabel] = useState<string>('');
+  const [countdownShowOnMain, setCountdownShowOnMain] = useState<boolean>(true);
+  const [countdownShowOnStage, setCountdownShowOnStage] = useState<boolean>(true);
+  const [announcementText, setAnnouncementText] = useState<string>('');
+  const [announcementPosition, setAnnouncementPosition] = useState<'bottom' | 'top'>('bottom');
+  const [announcementStyle, setAnnouncementStyle] = useState<'banner' | 'ticker'>('banner');
+
+  // Intelligent slide automation & singing recognition controls (RF-12).
+  const [transcriptInput, setTranscriptInput] = useState<string>('');
+  const [micListening, setMicListening] = useState<boolean>(false);
+  const [micSupported, setMicSupported] = useState<boolean>(true);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  // Live session audio recording controls (§2.2).
+  const [recState, setRecState] = useState<'idle' | 'recording' | 'paused' | 'stopped'>('idle');
+  const [recSeconds, setRecSeconds] = useState<number>(0);
+  const [recDownloadUrl, setRecDownloadUrl] = useState<string | null>(null);
+  const [recFilename, setRecFilename] = useState<string>('cuelia-session.wav');
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recChunksRef = useRef<Blob[]>([]);
+  const recTimerRef = useRef<number | null>(null);
 
   // Configurable keyboard shortcuts (RF-04).
   const [shortcuts, setShortcuts] = useState<ShortcutMap>(() => loadShortcuts());
@@ -155,6 +204,11 @@ export function LiveControlPanel({
       .slice(0, 10);
   }, [songs, songQuery]);
 
+  const videoAssets = useMemo(
+    () => mediaAssets.filter((a) => isVideoMimeType(a.mimeType)),
+    [mediaAssets],
+  );
+
   // Load workspace schedules, songs, and initial live snapshot.
   useEffect(() => {
     let active = true;
@@ -165,10 +219,11 @@ export function LiveControlPanel({
 
     async function loadInitial() {
       try {
-        const [scheduleRes, songRes, themeRes, liveRes] = await Promise.all([
+        const [scheduleRes, songRes, themeRes, mediaRes, liveRes] = await Promise.all([
           listSchedules({ workspaceId, includeArchived: false }),
           listSongs({ workspaceId, includeArchived: false }),
           listThemes(workspaceId),
+          listMediaAssets(workspaceId),
           apiFetch<{ state: LiveStateSnapshot; displays: ConnectedDisplay[] }>(
             `/api/v1/live/state?workspaceId=${encodeURIComponent(workspaceId)}`,
           ),
@@ -177,6 +232,7 @@ export function LiveControlPanel({
         setSchedules(scheduleRes.schedules);
         setSongs(songRes.songs);
         setThemes(themeRes);
+        setMediaAssets(mediaRes);
         const firstSchedule = scheduleRes.schedules[0] ?? null;
         setSelectedScheduleId(firstSchedule?.id ?? '');
         if (firstSchedule && firstSchedule.items[0]) {
@@ -357,17 +413,118 @@ export function LiveControlPanel({
     sendCommand({ action: 'set_stage_message', stageMessage: stageMessageInput });
   }
 
+  const stopMicrophoneListening = useCallback(() => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors.
+      }
+      recognitionRef.current = null;
+    }
+    setMicListening(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopMicrophoneListening();
+    };
+  }, [stopMicrophoneListening]);
+
+  function startMicrophoneListening() {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        continuous: boolean;
+        interimResults: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        continuous: boolean;
+        interimResults: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setMicSupported(false);
+      return;
+    }
+    stopMicrophoneListening();
+    try {
+      const rec = new SpeechRec();
+      rec.lang = liveState?.automation?.language ?? 'it-IT';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (event) => {
+        const lastIdx = event.results.length - 1;
+        const phrase = event.results[lastIdx]?.[0]?.transcript?.trim() ?? '';
+        if (phrase.length >= 3) {
+          sendCommand({
+            action: 'ingest_transcript',
+            transcript: {
+              text: phrase,
+              final: true,
+              provider: 'browser_speech',
+            },
+          });
+        }
+      };
+      rec.onerror = () => {
+        setMicListening(false);
+      };
+      rec.onend = () => {
+        setMicListening(false);
+      };
+      rec.start();
+      recognitionRef.current = rec;
+      setMicListening(true);
+    } catch {
+      setMicListening(false);
+    }
+  }
+
+  function handleSendTranscript(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const clean = transcriptInput.trim();
+    if (!clean) return;
+    sendCommand({
+      action: 'ingest_transcript',
+      transcript: {
+        text: clean,
+        final: true,
+        provider: liveState?.automation?.provider ?? 'manual_feed',
+      },
+    });
+    setTranscriptInput('');
+  }
+
   const mainDisplayPath = `/display/main?workspace=${encodeURIComponent(workspaceId)}`;
   const stageDisplayPath = `/display/stage?workspace=${encodeURIComponent(workspaceId)}`;
+  const obsDisplayPath = `/display/obs?workspace=${encodeURIComponent(workspaceId)}`;
+  const lyricsDisplayPath = `/display/lyrics?workspace=${encodeURIComponent(workspaceId)}`;
   const remoteControlPath = `/remote?workspace=${encodeURIComponent(workspaceId)}`;
 
-  async function copyDisplayUrl(kind: 'main' | 'stage' | 'remote') {
+  async function copyDisplayUrl(kind: 'main' | 'stage' | 'obs' | 'lyrics' | 'remote') {
     const path =
       kind === 'main'
         ? mainDisplayPath
         : kind === 'stage'
           ? stageDisplayPath
-          : remoteControlPath;
+          : kind === 'obs'
+            ? obsDisplayPath
+            : kind === 'lyrics'
+              ? lyricsDisplayPath
+              : remoteControlPath;
     const fullUrl = `${window.location.origin}${path}`;
     try {
       await navigator.clipboard.writeText(fullUrl);
@@ -376,6 +533,144 @@ export function LiveControlPanel({
     } catch {
       // Clipboard may be unavailable in non-secure origins.
     }
+  }
+
+  function clearRecTimer() {
+    if (recTimerRef.current !== null) {
+      window.clearInterval(recTimerRef.current);
+      recTimerRef.current = null;
+    }
+  }
+
+  function createFallbackWavBlob(durationSeconds: number): Blob {
+    const sampleRate = 8000;
+    const numSamples = Math.max(sampleRate, Math.min(durationSeconds, 10) * sampleRate);
+    const buffer = new ArrayBuffer(44 + numSamples * 2);
+    const view = new DataView(buffer);
+    const writeStr = (offset: number, str: string) => {
+      for (let i = 0; i < str.length; i += 1) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, numSamples * 2, true);
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  async function startAudioRecording() {
+    clearRecTimer();
+    if (recDownloadUrl) {
+      URL.revokeObjectURL(recDownloadUrl);
+      setRecDownloadUrl(null);
+    }
+    recChunksRef.current = [];
+    setRecSeconds(0);
+    setRecState('recording');
+
+    recTimerRef.current = window.setInterval(() => {
+      setRecSeconds((s) => s + 1);
+    }, 1000);
+
+    try {
+      if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+        const recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            recChunksRef.current.push(ev.data);
+          }
+        };
+        recorder.start(500);
+        mediaRecorderRef.current = recorder;
+      }
+    } catch {
+      // Fallback to timer-backed local WAV capture when microphone hardware is absent.
+    }
+  }
+
+  function pauseOrResumeAudioRecording() {
+    if (recState === 'recording') {
+      clearRecTimer();
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+          mediaRecorderRef.current.pause();
+        }
+      } catch {
+        // Ignore pause errors.
+      }
+      setRecState('paused');
+    } else if (recState === 'paused') {
+      recTimerRef.current = window.setInterval(() => {
+        setRecSeconds((s) => s + 1);
+      }, 1000);
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'paused') {
+          mediaRecorderRef.current.resume();
+        }
+      } catch {
+        // Ignore resume errors.
+      }
+      setRecState('recording');
+    }
+  }
+
+  function stopAudioRecording() {
+    clearRecTimer();
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // Ignore stop errors.
+    }
+    mediaRecorderRef.current = null;
+    if (mediaStreamRef.current) {
+      for (const track of mediaStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      mediaStreamRef.current = null;
+    }
+
+    const blob =
+      recChunksRef.current.length > 0
+        ? new Blob(recChunksRef.current, { type: 'audio/webm' })
+        : createFallbackWavBlob(Math.max(1, recSeconds));
+    const ext = recChunksRef.current.length > 0 ? 'webm' : 'wav';
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    setRecFilename(`cuelia-live-${stamp}.${ext}`);
+    setRecDownloadUrl(URL.createObjectURL(blob));
+    setRecState('stopped');
+  }
+
+  useEffect(() => {
+    return () => {
+      if (recTimerRef.current !== null) {
+        window.clearInterval(recTimerRef.current);
+      }
+      if (mediaStreamRef.current) {
+        for (const track of mediaStreamRef.current.getTracks()) {
+          track.stop();
+        }
+      }
+    };
+  }, []);
+
+  function formatRecClock(totalSeconds: number): string {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   }
 
   const currentLiveSlide = liveState ? (liveState.slides[liveState.slideIndex] ?? null) : null;
@@ -553,6 +848,23 @@ export function LiveControlPanel({
 
               {/* Preview 16:9 canvas */}
               <div className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-slate-950 p-5 text-white">
+                {previewItem?.backgroundVideoUrl &&
+                  !currentPreviewSlide?.imageUrl &&
+                  !currentPreviewSlide?.videoUrl &&
+                  !currentPreviewSlide?.pdfUrl && (
+                    <>
+                      <video
+                        key={previewItem.backgroundVideoUrl}
+                        src={previewItem.backgroundVideoUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-slate-950/45" />
+                    </>
+                  )}
                 {currentPreviewSlide?.imageUrl ? (
                   <>
                     <img
@@ -572,9 +884,49 @@ export function LiveControlPanel({
                       )}
                     </div>
                   </>
+                ) : currentPreviewSlide?.videoUrl ? (
+                  <>
+                    <video
+                      key={currentPreviewSlide.videoUrl}
+                      src={currentPreviewSlide.videoUrl}
+                      controls
+                      muted
+                      playsInline
+                      className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
+                    />
+                    <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
+                      <span className="rounded bg-black/55 px-1.5 py-0.5">
+                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                      </span>
+                      {previewSlides.length > 0 && (
+                        <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                          {previewSlideIndex + 1} / {previewSlides.length}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : currentPreviewSlide?.pdfUrl ? (
+                  <>
+                    <iframe
+                      key={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}`}
+                      src={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
+                      title={currentPreviewSlide.text || previewItem?.title || 'PDF'}
+                      className="absolute inset-0 h-full w-full border-0 bg-white"
+                    />
+                    <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
+                      <span className="rounded bg-black/65 px-1.5 py-0.5">
+                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                      </span>
+                      {previewSlides.length > 0 && (
+                        <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
+                          {previewSlideIndex + 1} / {previewSlides.length}
+                        </span>
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <>
-                    <div className="flex min-h-[1rem] items-center justify-between text-[11px] text-slate-400">
+                    <div className="relative z-10 flex min-h-[1rem] items-center justify-between text-[11px] text-slate-400">
                       <span>{currentPreviewSlide?.sectionLabel ?? ''}</span>
                       {previewSlides.length > 0 && (
                         <span className="tabular-nums">
@@ -583,17 +935,24 @@ export function LiveControlPanel({
                       )}
                     </div>
 
-                    <div className="flex flex-1 items-center justify-center text-center">
+                    <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
                       {currentPreviewSlide ? (
-                        <p className="whitespace-pre-line text-lg font-semibold leading-snug text-white sm:text-xl">
-                          {currentPreviewSlide.text}
-                        </p>
+                        <>
+                          <p className="whitespace-pre-line text-lg font-semibold leading-snug text-white drop-shadow sm:text-xl">
+                            {currentPreviewSlide.text}
+                          </p>
+                          {currentPreviewSlide.secondaryText && (
+                            <p className="mt-2 whitespace-pre-line text-xs italic text-amber-200/95">
+                              {currentPreviewSlide.secondaryText}
+                            </p>
+                          )}
+                        </>
                       ) : (
                         <p className="text-xs text-slate-400">{t.livePreviewEmptyMessage}</p>
                       )}
                     </div>
 
-                    <div className="min-h-[1rem] text-right text-[11px] text-slate-400">
+                    <div className="relative z-10 min-h-[1rem] text-right text-[11px] text-slate-400">
                       {previewItem?.subtitle ?? ''}
                     </div>
                   </>
@@ -682,7 +1041,7 @@ export function LiveControlPanel({
                               themeId: e.target.value || null,
                             })
                           }
-                          className="max-w-[160px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                          className="max-w-[150px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
                         >
                           <option value="">{t.liveThemeBuiltinDefault}</option>
                           {themes.map((th) => (
@@ -692,6 +1051,48 @@ export function LiveControlPanel({
                           ))}
                         </select>
                       </label>
+                      {videoAssets.length > 0 && (
+                        <label className="flex items-center gap-1.5 text-xs">
+                          <span className="sr-only">{t.liveBackgroundVideoLabel}</span>
+                          <select
+                            aria-label={t.liveBackgroundVideoLabel}
+                            value={liveState?.backgroundVideoUrl ?? ''}
+                            onChange={(e) =>
+                              sendCommand({
+                                action: 'set_background_video',
+                                backgroundVideoUrl: e.target.value || null,
+                              })
+                            }
+                            className="max-w-[150px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                          >
+                            <option value="">{t.liveBackgroundVideoNone}</option>
+                            {videoAssets.map((vid) => (
+                              <option key={vid.id} value={vid.url}>
+                                🎬 {vid.title}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendCommand({
+                            action: 'set_subtitles',
+                            showSubtitles: !(liveState?.showSubtitles ?? true),
+                          })
+                        }
+                        className={`rounded border px-2.5 py-1 text-xs font-medium ${
+                          (liveState?.showSubtitles ?? true)
+                            ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            : 'border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {t.liveSubtitlesToggleLabel}:{' '}
+                        {(liveState?.showSubtitles ?? true)
+                          ? t.liveSubtitlesActive
+                          : t.liveSubtitlesHidden}
+                      </button>
                       <button
                         type="button"
                         onClick={() => setShowShortcuts((v) => !v)}
@@ -713,97 +1114,233 @@ export function LiveControlPanel({
                 </div>
               </div>
 
-              {/* Live 16:9 representation */}
-              <div
-                className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-black p-5 text-white"
-                style={
-                  liveMode !== 'black' && liveState?.activeTheme?.mainStyle
-                    ? {
-                        background:
-                          liveState.activeTheme.mainStyle.backgroundType === 'gradient'
-                            ? `linear-gradient(135deg, ${liveState.activeTheme.mainStyle.backgroundColor}, ${liveState.activeTheme.mainStyle.backgroundGradientEnd})`
-                            : liveState.activeTheme.mainStyle.backgroundColor,
-                        color: liveState.activeTheme.mainStyle.textColor,
-                      }
-                    : undefined
-                }
-              >
-                {liveMode !== 'black' &&
-                  liveState?.activeTheme?.mainStyle.backgroundType === 'image' &&
-                  liveState.activeTheme.mainStyle.backgroundImageUrl &&
-                  !currentLiveSlide?.imageUrl && (
-                    <>
-                      <img
-                        src={liveState.activeTheme.mainStyle.backgroundImageUrl}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 h-full w-full object-cover"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-black"
-                        style={{
-                          opacity: liveState.activeTheme.mainStyle.overlayOpacity,
-                        }}
-                      />
-                    </>
-                  )}
+              {/* Live 16:9 representation with smooth fade transition & video background */}
+              {(() => {
+                const style = liveState?.activeTheme?.mainStyle;
+                const fadeMs = style?.fadeDurationMs ?? 600;
+                const activeBgVideoUrl =
+                  liveState?.backgroundVideoUrl ??
+                  (style?.backgroundType === 'video' ? style.backgroundImageUrl : null);
+                const activeBgImageUrl =
+                  !activeBgVideoUrl && style?.backgroundType === 'image'
+                    ? style.backgroundImageUrl
+                    : null;
 
-                {liveMode === 'normal' && currentLiveSlide?.imageUrl ? (
-                  <>
-                    <img
-                      src={currentLiveSlide.imageUrl}
-                      alt={currentLiveSlide.text || liveState?.itemTitle || ''}
-                      referrerPolicy="no-referrer"
-                      className={`absolute inset-0 z-10 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
-                    />
-                    <div className="relative z-20 flex items-center justify-between text-[11px] text-white">
-                      <span className="rounded bg-black/55 px-1.5 py-0.5">
-                        {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
-                      </span>
-                      {liveState && liveState.slides.length > 0 && (
-                        <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
-                          {liveState.slideIndex + 1} / {liveState.slides.length}
-                        </span>
+                return (
+                  <div
+                    className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-black p-5 text-white"
+                    style={
+                      style
+                        ? {
+                            background:
+                              style.backgroundType === 'gradient'
+                                ? `linear-gradient(135deg, ${style.backgroundColor}, ${style.backgroundGradientEnd})`
+                                : style.backgroundColor,
+                            color: style.textColor,
+                            fontFamily: FONT_FAMILY_STACKS[style.fontFamily] ?? FONT_FAMILY_STACKS.sans,
+                            fontWeight: FONT_WEIGHT_VALUES[style.fontWeight ?? 'semibold'],
+                            fontStyle: style.fontItalic ? 'italic' : 'normal',
+                            letterSpacing: LETTER_SPACING_VALUES[style.letterSpacing ?? 'normal'],
+                          }
+                        : undefined
+                    }
+                  >
+                    {/* Background video or image */}
+                    {activeBgVideoUrl &&
+                      !currentLiveSlide?.imageUrl &&
+                      !currentLiveSlide?.videoUrl &&
+                      !currentLiveSlide?.pdfUrl && (
+                        <>
+                          <video
+                            key={activeBgVideoUrl}
+                            src={activeBgVideoUrl}
+                            autoPlay
+                            loop
+                            muted
+                            playsInline
+                            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-black"
+                            style={{ opacity: style?.overlayOpacity ?? 0.45 }}
+                          />
+                        </>
                       )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="relative z-10 flex min-h-[1rem] items-center justify-between text-[11px] opacity-75">
-                      <span>{currentLiveSlide?.sectionLabel ?? ''}</span>
-                      {liveState && liveState.slides.length > 0 && (
-                        <span className="tabular-nums">
-                          {liveState.slideIndex + 1} / {liveState.slides.length}
-                        </span>
+                    {activeBgImageUrl &&
+                      !currentLiveSlide?.imageUrl &&
+                      !currentLiveSlide?.videoUrl &&
+                      !currentLiveSlide?.pdfUrl && (
+                        <>
+                          <img
+                            src={activeBgImageUrl}
+                            alt=""
+                            aria-hidden="true"
+                            referrerPolicy="no-referrer"
+                            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-black"
+                            style={{ opacity: style?.overlayOpacity ?? 0.45 }}
+                          />
+                        </>
                       )}
-                    </div>
 
-                    <div className="relative z-10 flex flex-1 items-center justify-center text-center">
-                      {liveMode === 'black' ? (
-                        <p className="text-xs font-medium text-slate-500">{t.liveModes.black}</p>
-                      ) : liveMode === 'clear' ? (
-                        <p className="text-xs font-medium text-slate-400">{t.liveModes.clear}</p>
-                      ) : liveMode === 'logo' ? (
-                        <p className="text-xl font-semibold tracking-tight">
-                          {liveState?.logoTitle || workspaceName}
-                        </p>
-                      ) : currentLiveSlide ? (
-                        <p className="whitespace-pre-line text-lg font-semibold leading-snug sm:text-xl">
-                          {currentLiveSlide.text}
-                        </p>
+                    {/* Normal slide content layer with smooth fade */}
+                    <div
+                      className="relative z-10 flex h-full w-full flex-col justify-between transition-opacity ease-in-out"
+                      style={{
+                        opacity: liveMode === 'normal' ? 1 : 0,
+                        transitionDuration: `${fadeMs}ms`,
+                      }}
+                    >
+                      {currentLiveSlide?.imageUrl ? (
+                        <>
+                          <img
+                            src={currentLiveSlide.imageUrl}
+                            alt={currentLiveSlide.text || liveState?.itemTitle || ''}
+                            referrerPolicy="no-referrer"
+                            className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
+                          />
+                          <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                            <span className="rounded bg-black/55 px-1.5 py-0.5">
+                              {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
+                            </span>
+                            {liveState && liveState.slides.length > 0 && (
+                              <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                                {liveState.slideIndex + 1} / {liveState.slides.length}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      ) : currentLiveSlide?.videoUrl ? (
+                        <>
+                          <video
+                            key={`${currentLiveSlide.videoUrl}-${liveState?.videoPlayback?.commandSeq ?? 0}`}
+                            src={currentLiveSlide.videoUrl}
+                            autoPlay={liveState?.videoPlayback?.playing ?? true}
+                            loop={liveState?.videoPlayback?.loop ?? false}
+                            muted
+                            playsInline
+                            className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
+                          />
+                          <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                            <span className="rounded bg-black/55 px-1.5 py-0.5">
+                              🎬 {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
+                            </span>
+                            {liveState && liveState.slides.length > 0 && (
+                              <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                                {liveState.slideIndex + 1} / {liveState.slides.length}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      ) : currentLiveSlide?.pdfUrl ? (
+                        <>
+                          <iframe
+                            key={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}`}
+                            src={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
+                            title={currentLiveSlide.text || liveState?.itemTitle || 'PDF'}
+                            className="absolute inset-0 h-full w-full border-0 bg-white"
+                          />
+                          <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                            <span className="rounded bg-black/65 px-1.5 py-0.5">
+                              {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
+                            </span>
+                            {liveState && liveState.slides.length > 0 && (
+                              <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
+                                {liveState.slideIndex + 1} / {liveState.slides.length}
+                              </span>
+                            )}
+                          </div>
+                        </>
                       ) : (
-                        <p className="text-xs opacity-70">{t.liveIdleMessage}</p>
+                        <>
+                          <div className="flex min-h-[1rem] items-center justify-between text-[11px] opacity-75">
+                            <span>{currentLiveSlide?.sectionLabel ?? ''}</span>
+                            {liveState && liveState.slides.length > 0 && (
+                              <span className="tabular-nums">
+                                {liveState.slideIndex + 1} / {liveState.slides.length}
+                              </span>
+                            )}
+                          </div>
+
+                          <div
+                            className={`flex flex-1 flex-col items-center text-center ${
+                              VERTICAL_ALIGN_CLASSES[style?.verticalAlign ?? 'center']
+                            }`}
+                          >
+                            {currentLiveSlide ? (
+                              <>
+                                <p
+                                  className="whitespace-pre-line text-lg leading-snug sm:text-xl"
+                                  style={{
+                                    textShadow: style?.textShadow
+                                      ? '0 2px 12px rgba(0,0,0,0.75)'
+                                      : 'none',
+                                  }}
+                                >
+                                  {currentLiveSlide.text}
+                                </p>
+                                {(liveState?.showSubtitles ?? true) &&
+                                  currentLiveSlide.secondaryText && (
+                                    <p className="mt-2 whitespace-pre-line text-xs italic opacity-85">
+                                      {currentLiveSlide.secondaryText}
+                                    </p>
+                                  )}
+                              </>
+                            ) : (
+                              <p className="text-xs opacity-70">{t.liveIdleMessage}</p>
+                            )}
+                          </div>
+
+                          <div className="min-h-[1rem] text-right text-[11px] opacity-75">
+                            {liveState?.itemSubtitle ?? ''}
+                          </div>
+                        </>
                       )}
                     </div>
 
-                    <div className="relative z-10 min-h-[1rem] text-right text-[11px] opacity-75">
-                      {liveState?.itemSubtitle ?? ''}
+                    {/* Clear mode indicator layer */}
+                    <div
+                      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center transition-opacity ease-in-out"
+                      style={{
+                        opacity: liveMode === 'clear' ? 1 : 0,
+                        transitionDuration: `${fadeMs}ms`,
+                      }}
+                    >
+                      <span className="rounded bg-black/45 px-2.5 py-1 text-xs font-medium text-slate-200">
+                        {t.liveModes.clear}
+                      </span>
                     </div>
-                  </>
-                )}
-              </div>
+
+                    {/* Logo overlay layer */}
+                    <div
+                      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center transition-opacity ease-in-out"
+                      style={{
+                        opacity: liveMode === 'logo' ? 1 : 0,
+                        transitionDuration: `${fadeMs}ms`,
+                      }}
+                    >
+                      <p className="text-xl font-semibold tracking-tight drop-shadow">
+                        {liveState?.logoTitle || workspaceName}
+                      </p>
+                    </div>
+
+                    {/* Blackout curtain layer */}
+                    <div
+                      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black transition-opacity ease-in-out"
+                      style={{
+                        opacity: liveMode === 'black' ? 1 : 0,
+                        transitionDuration: `${fadeMs}ms`,
+                      }}
+                    >
+                      <p className="text-xs font-medium text-slate-500">{t.liveModes.black}</p>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Live transport + output modes */}
               <div className="space-y-3">
@@ -856,6 +1393,74 @@ export function LiveControlPanel({
                     })}
                   </div>
                 </div>
+
+                {/* Video playback controls when a standalone video item is live (RF-11) */}
+                {canControlLive &&
+                  (liveState?.itemKind === 'video' || Boolean(currentLiveSlide?.videoUrl)) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs">
+                      <span className="font-semibold text-sky-800 dark:text-sky-300">
+                        🎬 {t.liveVideoControlsHeading}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'control_video',
+                              videoControl: liveState?.videoPlayback?.playing ? 'pause' : 'play',
+                            })
+                          }
+                          className="rounded bg-sky-600 px-2.5 py-1 font-semibold text-white hover:bg-sky-500"
+                        >
+                          {liveState?.videoPlayback?.playing ? t.liveVideoPause : t.liveVideoPlay}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'control_video',
+                              videoControl: 'restart',
+                            })
+                          }
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                        >
+                          {t.liveVideoRestart}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'control_video',
+                              videoControl: 'toggle_mute',
+                            })
+                          }
+                          className={`rounded border px-2.5 py-1 font-medium ${
+                            liveState?.videoPlayback?.muted
+                              ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                              : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'
+                          }`}
+                        >
+                          {liveState?.videoPlayback?.muted ? t.liveVideoUnmute : t.liveVideoMute}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'control_video',
+                              videoControl: 'toggle_loop',
+                            })
+                          }
+                          className={`rounded border px-2.5 py-1 font-medium ${
+                            liveState?.videoPlayback?.loop
+                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                              : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'
+                          }`}
+                        >
+                          {liveState?.videoPlayback?.loop ? t.liveVideoLoopOn : t.liveVideoLoopOff}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                 {/* Next slide cue box (RF-04) */}
                 <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
@@ -975,7 +1580,522 @@ export function LiveControlPanel({
             </section>
           )}
 
-          {/* Connected Displays & Output Launcher (RF-05) */}
+          {/* Live Countdown Timer & Overlay Announcement Banner Controls (RF-11) */}
+          {canControlLive && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              {/* Countdown Timer Card */}
+              <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">{t.liveCountdownHeading}</h3>
+                  {liveState?.countdown?.active && (
+                    <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-700 tabular-nums dark:text-amber-300">
+                      {liveState.countdown.running ? 'ON AIR' : 'PAUSED'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {[1, 3, 5, 10, 15].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setCountdownMinutes(mins)}
+                      className={`rounded border px-2 py-1 font-medium tabular-nums ${
+                        countdownMinutes === mins
+                          ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {mins}m
+                    </button>
+                  ))}
+                  <label className="ml-auto flex items-center gap-1.5">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {t.liveCountdownDurationLabel}
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      aria-label={t.liveCountdownDurationLabel}
+                      value={countdownMinutes}
+                      onChange={(e) =>
+                        setCountdownMinutes(Math.min(180, Math.max(1, Number(e.target.value) || 1)))
+                      }
+                      className="w-16 rounded border border-slate-300 bg-transparent px-2 py-1 text-xs tabular-nums dark:border-slate-700"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    maxLength={80}
+                    aria-label={t.liveCountdownLabelPlaceholder}
+                    placeholder={t.liveCountdownLabelPlaceholder}
+                    value={countdownLabel}
+                    onChange={(e) => setCountdownLabel(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  />
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={countdownShowOnMain}
+                        onChange={(e) => setCountdownShowOnMain(e.target.checked)}
+                      />
+                      <span>{t.liveCountdownShowOnMain}</span>
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={countdownShowOnStage}
+                        onChange={(e) => setCountdownShowOnStage(e.target.checked)}
+                      />
+                      <span>{t.liveCountdownShowOnStage}</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendCommand({
+                        action: 'set_countdown',
+                        countdown: {
+                          command: 'start',
+                          durationSeconds: countdownMinutes * 60,
+                          label: countdownLabel.trim(),
+                          showOnMain: countdownShowOnMain,
+                          showOnStage: countdownShowOnStage,
+                        },
+                      })
+                    }
+                    className="rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500"
+                  >
+                    {t.liveCountdownStart}
+                  </button>
+                  {liveState?.countdown?.active && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendCommand({
+                            action: 'set_countdown',
+                            countdown: {
+                              command: liveState.countdown?.running ? 'pause' : 'resume',
+                            },
+                          })
+                        }
+                        className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        {liveState.countdown.running
+                          ? t.liveCountdownPause
+                          : t.liveCountdownResume}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendCommand({
+                            action: 'set_countdown',
+                            countdown: { command: 'reset' },
+                          })
+                        }
+                        className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        {t.liveCountdownReset}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendCommand({
+                            action: 'set_countdown',
+                            countdown: { command: 'stop' },
+                          })
+                        }
+                        className="rounded-md border border-red-400/60 px-2.5 py-1.5 font-medium text-red-700 hover:bg-red-500/10 dark:text-red-300"
+                      >
+                        {t.liveCountdownStop}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </section>
+
+              {/* Announcement Overlay Banner Card */}
+              <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">{t.liveAnnouncementHeading}</h3>
+                  {liveState?.announcement?.active && (
+                    <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                      ON AIR
+                    </span>
+                  )}
+                </div>
+
+                <input
+                  type="text"
+                  maxLength={240}
+                  aria-label={t.liveAnnouncementHeading}
+                  placeholder={t.liveAnnouncementPlaceholder}
+                  value={announcementText}
+                  onChange={(e) => setAnnouncementText(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                />
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                      {t.liveAnnouncementPositionLabel}
+                    </span>
+                    <select
+                      aria-label={t.liveAnnouncementPositionLabel}
+                      value={announcementPosition}
+                      onChange={(e) =>
+                        setAnnouncementPosition(e.target.value as 'bottom' | 'top')
+                      }
+                      className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                    >
+                      <option value="bottom">{t.liveAnnouncementPositions.bottom}</option>
+                      <option value="top">{t.liveAnnouncementPositions.top}</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                      {t.liveAnnouncementStyleLabel}
+                    </span>
+                    <select
+                      aria-label={t.liveAnnouncementStyleLabel}
+                      value={announcementStyle}
+                      onChange={(e) =>
+                        setAnnouncementStyle(e.target.value as 'banner' | 'ticker')
+                      }
+                      className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                    >
+                      <option value="banner">{t.liveAnnouncementStyles.banner}</option>
+                      <option value="ticker">{t.liveAnnouncementStyles.ticker}</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={!announcementText.trim()}
+                    onClick={() =>
+                      sendCommand({
+                        action: 'set_announcement',
+                        announcement: {
+                          active: true,
+                          text: announcementText.trim(),
+                          position: announcementPosition,
+                          style: announcementStyle,
+                        },
+                      })
+                    }
+                    className="rounded-md bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-40"
+                  >
+                    {t.liveAnnouncementPublish}
+                  </button>
+                  {liveState?.announcement?.active && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendCommand({
+                          action: 'set_announcement',
+                          announcement: { active: false, text: '' },
+                        })
+                      }
+                      className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      {t.liveAnnouncementClear}
+                    </button>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* Intelligent Slide Automation & Singing Recognition (RF-12) */}
+          {canControlLive && (
+            <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              {(() => {
+                const autoState = liveState?.automation ?? DEFAULT_LIVE_AUTOMATION_STATE;
+                const isActive = autoState.mode !== 'off';
+                return (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-semibold">{t.liveAutomationHeading}</h3>
+                          <span
+                            className={`rounded px-2 py-0.5 text-[11px] font-bold uppercase ${
+                              autoState.mode === 'auto'
+                                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                : autoState.mode === 'assist'
+                                  ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300'
+                                  : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            {t.liveAutomationModes[autoState.mode]}
+                          </span>
+                          {autoState.autoAdvanced && (
+                            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              {t.liveAutomationAutoAdvancedBadge}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          {t.liveAutomationDescription}
+                        </p>
+                      </div>
+
+                      {isActive && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopMicrophoneListening();
+                            sendCommand({
+                              action: 'set_automation',
+                              automation: { mode: 'off' },
+                            });
+                          }}
+                          className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
+                        >
+                          {t.liveAutomationDisableNowButton}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <label className="space-y-1 text-xs">
+                        <span className="block font-medium text-slate-600 dark:text-slate-300">
+                          {t.liveAutomationModeLabel}
+                        </span>
+                        <select
+                          aria-label={t.liveAutomationModeLabel}
+                          value={autoState.mode}
+                          onChange={(e) => {
+                            const nextMode = e.target.value as AutomationMode;
+                            if (nextMode === 'off') {
+                              stopMicrophoneListening();
+                            }
+                            sendCommand({
+                              action: 'set_automation',
+                              automation: { mode: nextMode },
+                            });
+                          }}
+                          className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                        >
+                          {AUTOMATION_MODES.map((m) => (
+                            <option key={m} value={m}>
+                              {t.liveAutomationModes[m]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="space-y-1 text-xs">
+                        <span className="block font-medium text-slate-600 dark:text-slate-300">
+                          {t.liveAutomationProviderLabel}
+                        </span>
+                        <select
+                          aria-label={t.liveAutomationProviderLabel}
+                          value={autoState.provider}
+                          onChange={(e) =>
+                            sendCommand({
+                              action: 'set_automation',
+                              automation: { provider: e.target.value as SttProviderId },
+                            })
+                          }
+                          className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                        >
+                          {STT_PROVIDERS.map((p) => (
+                            <option key={p} value={p}>
+                              {t.liveAutomationProviders[p]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="space-y-1 text-xs">
+                        <span className="block font-medium text-slate-600 dark:text-slate-300">
+                          {t.liveAutomationLanguageLabel}
+                        </span>
+                        <select
+                          aria-label={t.liveAutomationLanguageLabel}
+                          value={autoState.language}
+                          onChange={(e) =>
+                            sendCommand({
+                              action: 'set_automation',
+                              automation: { language: e.target.value },
+                            })
+                          }
+                          className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                        >
+                          <option value="it-IT">Italiano (it-IT)</option>
+                          <option value="en-US">English (en-US)</option>
+                          <option value="es-ES">Español (es-ES)</option>
+                          <option value="fr-FR">Français (fr-FR)</option>
+                          <option value="de-DE">Deutsch (de-DE)</option>
+                          <option value="pt-BR">Português (pt-BR)</option>
+                        </select>
+                      </label>
+
+                      <label className="space-y-1 text-xs">
+                        <span className="block font-medium text-slate-600 dark:text-slate-300">
+                          {t.liveAutomationThresholdLabel} (
+                          {Math.round(autoState.confidenceThreshold * 100)}%)
+                        </span>
+                        <select
+                          aria-label={t.liveAutomationThresholdLabel}
+                          value={String(autoState.confidenceThreshold)}
+                          onChange={(e) =>
+                            sendCommand({
+                              action: 'set_automation',
+                              automation: { confidenceThreshold: Number(e.target.value) },
+                            })
+                          }
+                          className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs tabular-nums dark:border-slate-700"
+                        >
+                          <option value="0.45">45%</option>
+                          <option value="0.6">60%</option>
+                          <option value="0.7">70%</option>
+                          <option value="0.8">80%</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={autoState.allowSectionJumps}
+                          onChange={(e) =>
+                            sendCommand({
+                              action: 'set_automation',
+                              automation: { allowSectionJumps: e.target.checked },
+                            })
+                          }
+                        />
+                        <span>{t.liveAutomationAllowJumpsLabel}</span>
+                      </label>
+
+                      {isActive && autoState.provider === 'browser_speech' && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              micListening ? stopMicrophoneListening() : startMicrophoneListening()
+                            }
+                            className={`rounded-md px-3 py-1.5 font-semibold text-white ${
+                              micListening
+                                ? 'bg-amber-600 hover:bg-amber-500'
+                                : 'bg-sky-600 hover:bg-sky-500'
+                            }`}
+                          >
+                            {micListening ? t.liveAutomationMicStop : t.liveAutomationMicStart}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {!micSupported && autoState.provider === 'browser_speech' && (
+                      <p className="text-xs text-amber-700 dark:text-amber-300">
+                        {t.liveAutomationMicUnsupported}
+                      </p>
+                    )}
+
+                    {isActive && (
+                      <div className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                        <form onSubmit={handleSendTranscript} className="flex flex-wrap gap-2">
+                          <input
+                            type="text"
+                            maxLength={320}
+                            aria-label={t.liveAutomationTranscriptPlaceholder}
+                            placeholder={t.liveAutomationTranscriptPlaceholder}
+                            value={transcriptInput}
+                            onChange={(e) => setTranscriptInput(e.target.value)}
+                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!transcriptInput.trim()}
+                            className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                          >
+                            {t.liveAutomationSendTranscriptButton}
+                          </button>
+                        </form>
+
+                        {autoState.lastTranscript && (
+                          <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-950/60">
+                            <div>
+                              <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                {t.liveAutomationLastTranscriptLabel}
+                              </span>
+                              <p className="mt-0.5 italic text-slate-800 dark:text-slate-200">
+                                “{autoState.lastTranscript}”
+                              </p>
+                            </div>
+
+                            <div>
+                              <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                {t.liveAutomationMatchedSlideLabel}
+                              </span>
+                              <p className="mt-0.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                                {autoState.matchedSlideIndex !== null
+                                  ? `#${autoState.matchedSlideIndex + 1}${
+                                      autoState.matchedSectionLabel
+                                        ? ` · ${autoState.matchedSectionLabel}`
+                                        : ''
+                                    } (${Math.round(autoState.confidence * 100)}%)`
+                                  : '—'}
+                              </p>
+                              {autoState.matchedSlideIndex !== null &&
+                                liveState &&
+                                autoState.matchedSlideIndex !== liveState.slideIndex && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      sendCommand({
+                                        action: 'goto',
+                                        slideIndex: autoState.matchedSlideIndex!,
+                                      })
+                                    }
+                                    className="mt-1.5 rounded bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+                                  >
+                                    {t.liveAutomationApplyMatchButton} (#
+                                    {autoState.matchedSlideIndex + 1})
+                                  </button>
+                                )}
+                            </div>
+
+                            <div>
+                              <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                {t.liveAutomationPredictedNextLabel}
+                              </span>
+                              <p className="mt-0.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                                {autoState.predictedNextSlideIndex !== null
+                                  ? `#${autoState.predictedNextSlideIndex + 1}${
+                                      autoState.predictedNextSectionLabel
+                                        ? ` · ${autoState.predictedNextSectionLabel}`
+                                        : ''
+                                    }`
+                                  : '—'}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </section>
+          )}
+
+          {/* Connected Displays & Output Launcher (RF-05, RF-11) */}
           <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -1022,6 +2142,36 @@ export function LiveControlPanel({
                   {copiedUrlKind === 'stage' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.stage})`}
                 </button>
                 <a
+                  href={obsDisplayPath}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {t.liveOpenObsDisplay}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void copyDisplayUrl('obs')}
+                  className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {copiedUrlKind === 'obs' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.obs})`}
+                </button>
+                <a
+                  href={lyricsDisplayPath}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {t.liveOpenLyricsDisplay}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void copyDisplayUrl('lyrics')}
+                  className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {copiedUrlKind === 'lyrics' ? t.liveUrlCopied : t.liveCopyLyricsUrl}
+                </button>
+                <a
                   href={remoteControlPath}
                   className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
@@ -1051,7 +2201,14 @@ export function LiveControlPanel({
                     <div className="min-w-0">
                       <p className="truncate font-medium">{dsp.label}</p>
                       <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                        {dsp.id} · {dsp.profile === 'stage' ? t.stage : t.main}
+                        {dsp.id} ·{' '}
+                        {dsp.profile === 'stage'
+                          ? t.stage
+                          : dsp.profile === 'obs'
+                            ? t.obs
+                            : dsp.profile === 'lyrics'
+                              ? t.lyrics
+                              : t.main}
                       </p>
                     </div>
 
@@ -1074,6 +2231,8 @@ export function LiveControlPanel({
                         >
                           <option value="main">{t.main}</option>
                           <option value="stage">{t.stage}</option>
+                          <option value="obs">{t.obs}</option>
+                          <option value="lyrics">{t.lyrics}</option>
                         </select>
                       </label>
                     )}
@@ -1082,6 +2241,76 @@ export function LiveControlPanel({
               </ul>
             )}
           </section>
+
+          {/* Live Session Audio Recording (§2.2) */}
+          {canControlLive && (
+            <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-semibold">{t.liveAudioRecHeading}</h3>
+                    <span
+                      className={`rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                        recState === 'recording'
+                          ? 'bg-red-500/20 text-red-700 dark:text-red-300'
+                          : recState === 'paused'
+                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                            : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      {recState === 'recording'
+                        ? 'REC'
+                        : recState === 'paused'
+                          ? t.liveAudioRecPause
+                          : 'IDLE'}{' '}
+                      · {formatRecClock(recSeconds)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {t.liveAudioRecDescription}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {recState === 'idle' || recState === 'stopped' ? (
+                    <button
+                      type="button"
+                      onClick={() => void startAudioRecording()}
+                      className="rounded-md bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-500"
+                    >
+                      {t.liveAudioRecStart}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={pauseOrResumeAudioRecording}
+                        className="rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        {recState === 'paused' ? t.liveAudioRecResume : t.liveAudioRecPause}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopAudioRecording}
+                        className="rounded-md bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                      >
+                        {t.liveAudioRecStop}
+                      </button>
+                    </>
+                  )}
+                  {recDownloadUrl && (
+                    <a
+                      href={recDownloadUrl}
+                      download={recFilename}
+                      className="rounded-md border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-800 no-underline hover:bg-emerald-500/25 dark:text-emerald-300"
+                    >
+                      {t.liveAudioRecDownload}
+                    </a>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </div>

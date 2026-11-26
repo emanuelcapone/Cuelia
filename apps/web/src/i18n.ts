@@ -8,6 +8,9 @@ import type {
   SongSectionType,
   ThemeBackgroundType,
   ThemeFontFamily,
+  ThemeFontWeight,
+  ThemeLetterSpacing,
+  ThemeVerticalAlign,
   UserRole,
 } from '../../../packages/contracts/src/index';
 
@@ -216,7 +219,10 @@ export interface Messages {
     custom_text: string;
     bible: string;
     image: string;
+    video: string;
+    presentation: string;
   };
+  schedulePresentationPagesLabel: string;
   scheduleLocalCopyHint: string;
   scheduleSyncFromLibrary: string;
   slidePreviewHeading: string;
@@ -297,14 +303,22 @@ export interface Messages {
   // RF-06: Themes
   liveThemeLabel: string;
   liveThemeBuiltinDefault: string;
+  liveBackgroundVideoLabel: string;
+  liveBackgroundVideoNone: string;
   scheduleAddImageButton: string;
   scheduleItemThemeLabel: string;
   scheduleItemThemeDefault: string;
+  scheduleItemBgVideoLabel: string;
+  scheduleItemBgVideoNone: string;
   scheduleNoMediaAvailable: string;
   themesHeading: string;
   themesNewButton: string;
   themesEmptyTitle: string;
   themesEmptyDescription: string;
+  themePresetsHeading: string;
+  themePresetsDescription: string;
+  themePresetApplyButton: string;
+  themePresetSaveButton: string;
   themeNameLabel: string;
   themeNamePlaceholder: string;
   themeDefaultLabel: string;
@@ -321,11 +335,22 @@ export interface Messages {
   themeBgGradientEndLabel: string;
   themeBgImageLabel: string;
   themeBgImageNone: string;
+  themeBgVideoLabel: string;
+  themeBgVideoNone: string;
   themeOverlayOpacityLabel: string;
   themeTextColorLabel: string;
   themeAccentColorLabel: string;
   themeFontFamilyLabel: string;
   themeFontFamilies: Record<ThemeFontFamily, string>;
+  themeFontWeightLabel: string;
+  themeFontWeights: Record<ThemeFontWeight, string>;
+  themeFontItalicLabel: string;
+  themeLetterSpacingLabel: string;
+  themeLetterSpacings: Record<ThemeLetterSpacing, string>;
+  themeVerticalAlignLabel: string;
+  themeVerticalAligns: Record<ThemeVerticalAlign, string>;
+  themeFadeDurationLabel: string;
+  themeFadeDurations: Record<number, string>;
   themeFontScaleLabel: string;
   themeLineHeightLabel: string;
   themePaddingLabel: string;
@@ -420,6 +445,97 @@ export interface Messages {
   backupRestoredFeedback: string;
   backupInvalidError: string;
   backupSecurityNote: string;
+  // RF-11: Advanced Media (Video Playback, PDF Presentations, Countdown, Announcements, OBS Overlay)
+  obs: string;
+  liveOpenObsDisplay: string;
+  liveVideoControlsHeading: string;
+  liveVideoPlay: string;
+  liveVideoPause: string;
+  liveVideoRestart: string;
+  liveVideoMute: string;
+  liveVideoUnmute: string;
+  liveVideoLoopOn: string;
+  liveVideoLoopOff: string;
+  liveCountdownHeading: string;
+  liveCountdownLabelPlaceholder: string;
+  liveCountdownDurationLabel: string;
+  liveCountdownShowOnMain: string;
+  liveCountdownShowOnStage: string;
+  liveCountdownStart: string;
+  liveCountdownPause: string;
+  liveCountdownResume: string;
+  liveCountdownReset: string;
+  liveCountdownStop: string;
+  liveAnnouncementHeading: string;
+  liveAnnouncementPlaceholder: string;
+  liveAnnouncementStyleLabel: string;
+  liveAnnouncementStyles: {
+    banner: string;
+    ticker: string;
+  };
+  liveAnnouncementPositionLabel: string;
+  liveAnnouncementPositions: {
+    bottom: string;
+    top: string;
+  };
+  liveAnnouncementPublish: string;
+  liveAnnouncementClear: string;
+  mediaPdfBadge: string;
+  mediaPagesCountLabel: string;
+  liveAutomationHeading: string;
+  liveAutomationDescription: string;
+  liveAutomationModeLabel: string;
+  liveAutomationModes: {
+    off: string;
+    assist: string;
+    auto: string;
+  };
+  liveAutomationDisableNowButton: string;
+  liveAutomationProviderLabel: string;
+  liveAutomationProviders: {
+    browser_speech: string;
+    local_whisper: string;
+    gemini_live: string;
+    manual_feed: string;
+  };
+  liveAutomationLanguageLabel: string;
+  liveAutomationThresholdLabel: string;
+  liveAutomationAllowJumpsLabel: string;
+  liveAutomationMicStart: string;
+  liveAutomationMicStop: string;
+  liveAutomationMicUnsupported: string;
+  liveAutomationTranscriptPlaceholder: string;
+  liveAutomationSendTranscriptButton: string;
+  liveAutomationLastTranscriptLabel: string;
+  liveAutomationMatchedSlideLabel: string;
+  liveAutomationPredictedNextLabel: string;
+  liveAutomationApplyMatchButton: string;
+  liveAutomationAutoAdvancedBadge: string;
+  // Passo 10: Mobile Lyrics, Multilingual Subtitles & Audio Recording
+  lyrics: string;
+  liveOpenLyricsDisplay: string;
+  liveCopyLyricsUrl: string;
+  liveSubtitlesToggleLabel: string;
+  liveSubtitlesActive: string;
+  liveSubtitlesHidden: string;
+  songSectionTranslationLabel: string;
+  songSectionTranslationPlaceholder: string;
+  songSectionAutoTranslateEn: string;
+  songSectionAutoTranslateIt: string;
+  bibleSecondaryTranslationLabel: string;
+  bibleSecondaryTranslationNone: string;
+  customSlideSecondaryBodyLabel: string;
+  customSlideSecondaryBodyPlaceholder: string;
+  mobileLyricsHeading: string;
+  mobileLyricsFollowLive: string;
+  liveAudioRecHeading: string;
+  liveAudioRecDescription: string;
+  liveAudioRecStart: string;
+  liveAudioRecPause: string;
+  liveAudioRecResume: string;
+  liveAudioRecStop: string;
+  liveAudioRecDownload: string;
+  liveAudioRecClear: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -670,7 +786,10 @@ export const messages: Record<Locale, Messages> = {
       custom_text: 'Slide testo',
       bible: 'Bibbia',
       image: 'Immagine',
+      video: 'Video',
+      presentation: 'Presentazione PDF',
     },
+    schedulePresentationPagesLabel: 'Numero pagine presentazione PDF',
     scheduleLocalCopyHint:
       'Copia locale nella scaletta: modifiche a testo, interruzioni ---, impaginazione o ordine sezioni non alterano il canto originale in libreria.',
     scheduleSyncFromLibrary: 'Ripristina dalla libreria',
@@ -757,15 +876,24 @@ export const messages: Record<Locale, Messages> = {
     displayStageOutputLabel: 'Uscita principale',
     liveThemeLabel: 'Tema attivo',
     liveThemeBuiltinDefault: 'Predefinito Cuelia',
+    liveBackgroundVideoLabel: 'Video di sfondo',
+    liveBackgroundVideoNone: 'Sfondo del tema (nessun video extra)',
     scheduleAddImageButton: '+ Aggiungi immagine',
     scheduleItemThemeLabel: 'Tema elemento',
     scheduleItemThemeDefault: 'Usa tema predefinito',
-    scheduleNoMediaAvailable: 'Nessuna immagine caricata in questo spazio.',
+    scheduleItemBgVideoLabel: 'Video di sfondo (canto / slide)',
+    scheduleItemBgVideoNone: 'Nessun video (usa sfondo del tema)',
+    scheduleNoMediaAvailable: 'Nessuna immagine o video caricato in questo spazio.',
     themesHeading: 'Temi grafici',
     themesNewButton: 'Nuovo tema',
     themesEmptyTitle: 'Nessun tema personalizzato',
     themesEmptyDescription:
-      'Crea temi riutilizzabili con stile separato per il Display principale e il Monitor palco.',
+      'Crea temi riutilizzabili o installa uno dei modelli pronti con stile separato per Display principale e Monitor palco.',
+    themePresetsHeading: 'Modelli pronti (Preset)',
+    themePresetsDescription:
+      'Scegli un modello grafico per aprirlo nell’editor o salvarlo subito nei temi dello spazio.',
+    themePresetApplyButton: 'Personalizza',
+    themePresetSaveButton: '+ Crea subito',
     themeNameLabel: 'Nome tema',
     themeNamePlaceholder: 'Es. Culto Domenicale Oro',
     themeDefaultLabel: 'Predefinito',
@@ -781,20 +909,55 @@ export const messages: Record<Locale, Messages> = {
       solid: 'Colore pieno',
       gradient: 'Sfumatura',
       image: 'Immagine dalla libreria',
+      video: 'Video in loop dalla libreria',
     },
     themeBgColorLabel: 'Colore sfondo',
     themeBgGradientEndLabel: 'Secondo colore sfumatura',
     themeBgImageLabel: 'Immagine di sfondo',
     themeBgImageNone: 'Nessuna immagine selezionata',
+    themeBgVideoLabel: 'Video di sfondo in loop',
+    themeBgVideoNone: 'Nessun video selezionato',
     themeOverlayOpacityLabel: 'Velo scuro leggibilità',
     themeTextColorLabel: 'Colore testo',
     themeAccentColorLabel: 'Colore accento',
     themeFontFamilyLabel: 'Famiglia font',
     themeFontFamilies: {
-      sans: 'Sans moderno',
-      serif: 'Serif editoriale',
-      display: 'Display condensato',
-      mono: 'Monospazio',
+      sans: 'Sans moderno (Plus Jakarta / System)',
+      humanist: 'Umanista limpido (Verdana / Optima)',
+      geometric: 'Geometrico cinema (Montserrat / Futura)',
+      serif: 'Serif classico (Georgia / Cambria)',
+      editorial: 'Editoriale liturgico (Palatino / Garamond)',
+      slab: 'Slab acustico (Rockwell / Courier Slab)',
+      display: 'Display impatto (Impact / Haettenschweiler)',
+      condensed: 'Condensato sala grande (Arial Narrow / DIN)',
+      rounded: 'Arrotondato morbido (Trebuchet / Rounded)',
+      mono: 'Monospazio tecnico (JetBrains / Consolas)',
+    },
+    themeFontWeightLabel: 'Peso carattere',
+    themeFontWeights: {
+      normal: 'Regolare',
+      semibold: 'Semigrassetto',
+      bold: 'Grassetto forte',
+    },
+    themeFontItalicLabel: 'Testo in corsivo',
+    themeLetterSpacingLabel: 'Spaziatura lettere',
+    themeLetterSpacings: {
+      tight: 'Compatta',
+      normal: 'Normale',
+      wide: 'Ampia (arieggiata)',
+    },
+    themeVerticalAlignLabel: 'Posizione verticale testo',
+    themeVerticalAligns: {
+      top: 'In alto',
+      center: 'Al centro',
+      bottom: 'In basso (Sottotitolo / Streaming)',
+    },
+    themeFadeDurationLabel: 'Dissolvenza (Nero / Logo / Solo sfondo)',
+    themeFadeDurations: {
+      0: 'Istantanea (0 ms)',
+      300: 'Rapida (300 ms)',
+      600: 'Morbida (600 ms)',
+      1000: 'Lenta cinematografica (1 s)',
     },
     themeFontScaleLabel: 'Scala testo',
     themeLineHeightLabel: 'Interlinea',
@@ -844,12 +1007,12 @@ export const messages: Record<Locale, Messages> = {
     bibleImportSuccess: 'Traduzione biblica importata.',
     bibleImportError: 'Impossibile importare la traduzione. Controlla il formato del file.',
     bibleDeleteTranslation: 'Elimina traduzione',
-    mediaHeading: 'Libreria immagini',
-    mediaSearchPlaceholder: 'Filtra immagini per titolo o tag…',
-    mediaUploadHeading: 'Carica immagine (PNG, JPG, WebP, GIF · max 8 MB)',
+    mediaHeading: 'Libreria immagini e video',
+    mediaSearchPlaceholder: 'Filtra immagini o video per titolo o tag…',
+    mediaUploadHeading: 'Carica immagine o video di sfondo (PNG, JPG, WebP, GIF, MP4, WebM · max 24 MB)',
     mediaTitleLabel: 'Titolo',
-    mediaTitlePlaceholder: 'Es. Sfondo culto domenica',
-    mediaFileLabel: 'File immagine',
+    mediaTitlePlaceholder: 'Es. Sfondo video adorazione',
+    mediaFileLabel: 'File immagine o video',
     mediaFitLabel: 'Adattamento schermo',
     mediaFitModes: {
       contain: 'Contieni (intera senza tagli)',
@@ -857,13 +1020,13 @@ export const messages: Record<Locale, Messages> = {
       fill: 'Riempi (adatta ai bordi)',
     },
     mediaTagsLabel: 'Tag (separati da virgola)',
-    mediaUploadButton: 'Carica immagine',
+    mediaUploadButton: 'Carica media',
     mediaUploadingButton: 'Caricamento…',
-    mediaUploadedFeedback: 'Immagine caricata correttamente.',
-    mediaUploadError: 'Caricamento non riuscito. Usa PNG, JPG, WebP o GIF fino a 8 MB.',
-    mediaEmptyTitle: 'Nessuna immagine caricata',
+    mediaUploadedFeedback: 'File multimediale caricato correttamente.',
+    mediaUploadError: 'Caricamento non riuscito. Usa PNG, JPG, WebP, GIF, MP4 o WebM fino a 24 MB.',
+    mediaEmptyTitle: 'Nessun file multimediale caricato',
     mediaEmptyDescription:
-      'Carica sfondi per i temi o immagini da proiettare direttamente durante l’evento.',
+      'Carica immagini o video in loop (MP4/WebM) da usare come sfondo ai canti e ai temi.',
     mediaSendLiveButton: 'Invia Live',
     mediaSentLiveFeedback: 'Immagine inviata al Live.',
     mediaAddToScheduleButton: 'Aggiungi alla scaletta',
@@ -899,6 +1062,102 @@ export const messages: Record<Locale, Messages> = {
     backupInvalidError: 'File di backup non valido o danneggiato. Controlla che sia un JSON Cuelia.',
     backupSecurityNote:
       'Il backup non include mai password, token o credenziali utente. I file immagine locali vanno salvati dal volume media.',
+    obs: 'Overlay OBS (Trasparenza)',
+    liveOpenObsDisplay: 'Apri Overlay OBS (/display/obs)',
+    liveVideoControlsHeading: 'Controlli playback video',
+    liveVideoPlay: '▶ Riproduci',
+    liveVideoPause: '⏸ Pausa',
+    liveVideoRestart: '⏮ Riavvia (0:00)',
+    liveVideoMute: '🔇 Muto',
+    liveVideoUnmute: '🔊 Audio attivo',
+    liveVideoLoopOn: '🔁 Loop attivo',
+    liveVideoLoopOff: '➡ Singola riproduzione',
+    liveCountdownHeading: 'Timer e Countdown live',
+    liveCountdownLabelPlaceholder: 'Etichetta (es. Inizio culto tra…)',
+    liveCountdownDurationLabel: 'Durata (minuti)',
+    liveCountdownShowOnMain: 'Mostra su Display / OBS',
+    liveCountdownShowOnStage: 'Mostra su Monitor palco',
+    liveCountdownStart: 'Avvia countdown',
+    liveCountdownPause: 'Pausa',
+    liveCountdownResume: 'Riprendi',
+    liveCountdownReset: 'Azzera',
+    liveCountdownStop: 'Nascondi timer',
+    liveAnnouncementHeading: 'Banner annunci in sovrimpressione',
+    liveAnnouncementPlaceholder: 'Scrivi un avviso urgente o annuncio per la sala e lo streaming…',
+    liveAnnouncementStyleLabel: 'Stile',
+    liveAnnouncementStyles: {
+      banner: 'Fascia fissa',
+      ticker: 'Scorrevole (Ticker)',
+    },
+    liveAnnouncementPositionLabel: 'Posizione',
+    liveAnnouncementPositions: {
+      bottom: 'In basso',
+      top: 'In alto',
+    },
+    liveAnnouncementPublish: 'Pubblica annuncio',
+    liveAnnouncementClear: 'Rimuovi annuncio',
+    mediaPdfBadge: 'PDF',
+    mediaPagesCountLabel: 'pagine',
+    liveAutomationHeading: 'Automazione intelligente slide (Riconoscimento cantato)',
+    liveAutomationDescription:
+      'Associa in tempo reale il cantato alle sezioni del canto in onda, prevede la prossima sezione e propone o applica il cambio slide.',
+    liveAutomationModeLabel: 'Modalità automazione',
+    liveAutomationModes: {
+      off: 'Disattivata (solo manuale)',
+      assist: 'Assistita (suggerisci slide)',
+      auto: 'Automatica (cambio slide)',
+    },
+    liveAutomationDisableNowButton: '⏹ Disattiva subito',
+    liveAutomationProviderLabel: 'Motore riconoscimento vocale (STT)',
+    liveAutomationProviders: {
+      browser_speech: 'Microfono browser (Web Speech)',
+      local_whisper: 'Whisper / Agente locale (REST/WS)',
+      gemini_live: 'Gemini Live / Motore remoto',
+      manual_feed: 'Flusso testuale / Simulazione',
+    },
+    liveAutomationLanguageLabel: 'Lingua ascolto',
+    liveAutomationThresholdLabel: 'Soglia confidenza',
+    liveAutomationAllowJumpsLabel:
+      'Gestisci ripetizioni, salti di sezione (es. Ritornello) e improvvisazioni',
+    liveAutomationMicStart: '🎙 Avvia ascolto microfono',
+    liveAutomationMicStop: '⏹ Ferma microfono',
+    liveAutomationMicUnsupported:
+      'Web Speech API non disponibile in questo browser: usa un motore STT locale/remoto o il flusso testuale.',
+    liveAutomationTranscriptPlaceholder:
+      'Invia o simula una frase cantata per verificare il riconoscimento della sezione…',
+    liveAutomationSendTranscriptButton: 'Analizza cantato',
+    liveAutomationLastTranscriptLabel: 'Ultimo cantato ricevuto',
+    liveAutomationMatchedSlideLabel: 'Posizione stimata',
+    liveAutomationPredictedNextLabel: 'Prossima sezione prevista',
+    liveAutomationApplyMatchButton: 'Vai alla slide rilevata',
+    liveAutomationAutoAdvancedBadge: 'Cambio automatico applicato',
+    lyrics: 'Mobile Lyrics (Smartphone sala)',
+    liveOpenLyricsDisplay: 'Apri Mobile Lyrics (/display/lyrics)',
+    liveCopyLyricsUrl: 'Copia URL Mobile Lyrics',
+    liveSubtitlesToggleLabel: 'Sottotitoli multilingua',
+    liveSubtitlesActive: 'Sottotitoli attivi',
+    liveSubtitlesHidden: 'Sottotitoli nascosti',
+    songSectionTranslationLabel: 'Traduzione / Sottotitolo multilingua (opzionale)',
+    songSectionTranslationPlaceholder:
+      'Traduzione nella seconda lingua mostrata come sottotitolo sotto il testo principale…',
+    songSectionAutoTranslateEn: '+ Traduci bozza EN',
+    songSectionAutoTranslateIt: '+ Traduci bozza IT',
+    bibleSecondaryTranslationLabel: 'Traduzione secondaria bilingue (Sottotitolo)',
+    bibleSecondaryTranslationNone: 'Nessuna (solo traduzione principale)',
+    customSlideSecondaryBodyLabel: 'Sottotitolo / Traduzione multilingua (opzionale)',
+    customSlideSecondaryBodyPlaceholder:
+      'Testo nella seconda lingua (usa --- per separare le slide in parallelo)…',
+    mobileLyricsHeading: 'Mobile Lyrics',
+    mobileLyricsFollowLive: 'Segui slide in onda',
+    liveAudioRecHeading: 'Registrazione audio sessione',
+    liveAudioRecDescription:
+      'Registra l’audio della sessione dal vivo tramite microfono o ingresso linea e scarica la traccia locale.',
+    liveAudioRecStart: '⏺ Avvia registrazione',
+    liveAudioRecPause: '⏸ Pausa',
+    liveAudioRecResume: '▶ Riprendi',
+    liveAudioRecStop: '⏹ Termina registrazione',
+    liveAudioRecDownload: '⬇ Scarica registrazione (.wav)',
+    liveAudioRecClear: 'Nuova registrazione',
   },
   en: {
     title: 'Cuelia',
@@ -1147,7 +1406,10 @@ export const messages: Record<Locale, Messages> = {
       custom_text: 'Custom slide',
       bible: 'Bible',
       image: 'Image',
+      video: 'Video',
+      presentation: 'PDF Presentation',
     },
+    schedulePresentationPagesLabel: 'PDF presentation page count',
     scheduleLocalCopyHint:
       'Schedule-local copy: edits to lyrics, --- manual breaks, pagination, or section order will not modify the original library song.',
     scheduleSyncFromLibrary: 'Reset from library',
@@ -1234,15 +1496,24 @@ export const messages: Record<Locale, Messages> = {
     displayStageOutputLabel: 'Main output',
     liveThemeLabel: 'Active theme',
     liveThemeBuiltinDefault: 'Cuelia default',
+    liveBackgroundVideoLabel: 'Background video',
+    liveBackgroundVideoNone: 'Theme background (no extra video)',
     scheduleAddImageButton: '+ Add image',
     scheduleItemThemeLabel: 'Item theme',
     scheduleItemThemeDefault: 'Use workspace default',
-    scheduleNoMediaAvailable: 'No images uploaded in this workspace yet.',
+    scheduleItemBgVideoLabel: 'Background video (song / slide)',
+    scheduleItemBgVideoNone: 'No video (use theme background)',
+    scheduleNoMediaAvailable: 'No images or videos uploaded in this workspace yet.',
     themesHeading: 'Presentation themes',
     themesNewButton: 'New theme',
     themesEmptyTitle: 'No custom themes yet',
     themesEmptyDescription:
-      'Create reusable themes with separate styling for the Main display and Stage monitor.',
+      'Create reusable themes or install a ready-made preset with separate styling for Main display and Stage monitor.',
+    themePresetsHeading: 'Ready-made theme presets',
+    themePresetsDescription:
+      'Pick a preset to customize in the editor or save it directly to this workspace.',
+    themePresetApplyButton: 'Customize',
+    themePresetSaveButton: '+ Create now',
     themeNameLabel: 'Theme name',
     themeNamePlaceholder: 'e.g. Sunday Gold',
     themeDefaultLabel: 'Default',
@@ -1258,20 +1529,55 @@ export const messages: Record<Locale, Messages> = {
       solid: 'Solid color',
       gradient: 'Gradient',
       image: 'Library image',
+      video: 'Looping library video',
     },
     themeBgColorLabel: 'Background color',
     themeBgGradientEndLabel: 'Gradient end color',
     themeBgImageLabel: 'Background image',
     themeBgImageNone: 'No image selected',
+    themeBgVideoLabel: 'Looping background video',
+    themeBgVideoNone: 'No video selected',
     themeOverlayOpacityLabel: 'Readability scrim opacity',
     themeTextColorLabel: 'Text color',
     themeAccentColorLabel: 'Accent color',
     themeFontFamilyLabel: 'Font family',
     themeFontFamilies: {
-      sans: 'Modern Sans',
-      serif: 'Editorial Serif',
-      display: 'Display',
-      mono: 'Monospace',
+      sans: 'Modern Sans (Plus Jakarta / System)',
+      humanist: 'Humanist Sans (Verdana / Optima)',
+      geometric: 'Geometric Cinema (Montserrat / Futura)',
+      serif: 'Classic Serif (Georgia / Cambria)',
+      editorial: 'Editorial Liturgical (Palatino / Garamond)',
+      slab: 'Acoustic Slab (Rockwell / Slab)',
+      display: 'High-Impact Display (Impact / Haettenschweiler)',
+      condensed: 'Arena Condensed (Arial Narrow / DIN)',
+      rounded: 'Soft Rounded (Trebuchet / Rounded)',
+      mono: 'Technical Monospace (JetBrains / Consolas)',
+    },
+    themeFontWeightLabel: 'Font weight',
+    themeFontWeights: {
+      normal: 'Regular',
+      semibold: 'Semibold',
+      bold: 'Bold',
+    },
+    themeFontItalicLabel: 'Italic text',
+    themeLetterSpacingLabel: 'Letter spacing',
+    themeLetterSpacings: {
+      tight: 'Tight',
+      normal: 'Normal',
+      wide: 'Wide',
+    },
+    themeVerticalAlignLabel: 'Vertical text position',
+    themeVerticalAligns: {
+      top: 'Top',
+      center: 'Center',
+      bottom: 'Bottom (Lower-third / Streaming)',
+    },
+    themeFadeDurationLabel: 'Fade transition (Black / Logo / Clear)',
+    themeFadeDurations: {
+      0: 'Instant (0 ms)',
+      300: 'Fast (300 ms)',
+      600: 'Smooth (600 ms)',
+      1000: 'Slow cinematic (1 s)',
     },
     themeFontScaleLabel: 'Font scale',
     themeLineHeightLabel: 'Line height',
@@ -1321,26 +1627,26 @@ export const messages: Record<Locale, Messages> = {
     bibleImportSuccess: 'Bible translation imported.',
     bibleImportError: 'Unable to import translation. Check the file format.',
     bibleDeleteTranslation: 'Delete translation',
-    mediaHeading: 'Image library',
-    mediaSearchPlaceholder: 'Filter images by title or tag…',
-    mediaUploadHeading: 'Upload image (PNG, JPG, WebP, GIF · max 8 MB)',
+    mediaHeading: 'Image & video library',
+    mediaSearchPlaceholder: 'Filter images or videos by title or tag…',
+    mediaUploadHeading: 'Upload image or background video (PNG, JPG, WebP, GIF, MP4, WebM · max 24 MB)',
     mediaTitleLabel: 'Title',
-    mediaTitlePlaceholder: 'e.g. Sunday worship backdrop',
-    mediaFileLabel: 'Image file',
+    mediaTitlePlaceholder: 'e.g. Sunday worship video loop',
+    mediaFileLabel: 'Image or video file',
     mediaFitLabel: 'Screen fit',
     mediaFitModes: {
-      contain: 'Contain (full image, no crop)',
+      contain: 'Contain (full media, no crop)',
       cover: 'Cover (fill proportionally)',
       fill: 'Stretch to fill',
     },
     mediaTagsLabel: 'Tags (comma separated)',
-    mediaUploadButton: 'Upload image',
+    mediaUploadButton: 'Upload media',
     mediaUploadingButton: 'Uploading…',
-    mediaUploadedFeedback: 'Image uploaded successfully.',
-    mediaUploadError: 'Upload failed. Use PNG, JPG, WebP or GIF up to 8 MB.',
-    mediaEmptyTitle: 'No images uploaded yet',
+    mediaUploadedFeedback: 'Media uploaded successfully.',
+    mediaUploadError: 'Upload failed. Use PNG, JPG, WebP, GIF, MP4 or WebM up to 24 MB.',
+    mediaEmptyTitle: 'No media uploaded yet',
     mediaEmptyDescription:
-      'Upload theme backdrops or full-screen images to project directly during events.',
+      'Upload theme backdrops, looping background videos (MP4/WebM), or full-screen images to project during events.',
     mediaSendLiveButton: 'Go Live',
     mediaSentLiveFeedback: 'Image sent Live.',
     mediaAddToScheduleButton: 'Add to schedule',
@@ -1376,6 +1682,102 @@ export const messages: Record<Locale, Messages> = {
     backupInvalidError: 'Invalid or corrupted backup file. Make sure it is a Cuelia JSON backup.',
     backupSecurityNote:
       'Backups never include passwords, tokens, or user credentials. Local image files are stored in the media volume.',
+    obs: 'OBS Overlay (Transparent)',
+    liveOpenObsDisplay: 'Open OBS Overlay (/display/obs)',
+    liveVideoControlsHeading: 'Video playback controls',
+    liveVideoPlay: '▶ Play',
+    liveVideoPause: '⏸ Pause',
+    liveVideoRestart: '⏮ Restart (0:00)',
+    liveVideoMute: '🔇 Muted',
+    liveVideoUnmute: '🔊 Audio on',
+    liveVideoLoopOn: '🔁 Loop on',
+    liveVideoLoopOff: '➡ Play once',
+    liveCountdownHeading: 'Live Timer & Countdown',
+    liveCountdownLabelPlaceholder: 'Label (e.g. Service starts in…)',
+    liveCountdownDurationLabel: 'Duration (minutes)',
+    liveCountdownShowOnMain: 'Show on Main / OBS',
+    liveCountdownShowOnStage: 'Show on Stage monitor',
+    liveCountdownStart: 'Start countdown',
+    liveCountdownPause: 'Pause',
+    liveCountdownResume: 'Resume',
+    liveCountdownReset: 'Reset',
+    liveCountdownStop: 'Hide timer',
+    liveAnnouncementHeading: 'Live Announcement Overlay',
+    liveAnnouncementPlaceholder: 'Enter an announcement or alert banner for the audience & stream…',
+    liveAnnouncementStyleLabel: 'Style',
+    liveAnnouncementStyles: {
+      banner: 'Fixed banner',
+      ticker: 'Scrolling ticker',
+    },
+    liveAnnouncementPositionLabel: 'Position',
+    liveAnnouncementPositions: {
+      bottom: 'Bottom',
+      top: 'Top',
+    },
+    liveAnnouncementPublish: 'Publish announcement',
+    liveAnnouncementClear: 'Clear announcement',
+    mediaPdfBadge: 'PDF',
+    mediaPagesCountLabel: 'pages',
+    liveAutomationHeading: 'Intelligent Slide Automation (Singing Recognition)',
+    liveAutomationDescription:
+      'Matches real-time singing transcripts to active song sections, predicts the upcoming section, and suggests or applies slide transitions.',
+    liveAutomationModeLabel: 'Automation mode',
+    liveAutomationModes: {
+      off: 'Disabled (manual only)',
+      assist: 'Assisted (suggest slide)',
+      auto: 'Automatic (auto-advance)',
+    },
+    liveAutomationDisableNowButton: '⏹ Disable immediately',
+    liveAutomationProviderLabel: 'Speech recognition engine (STT)',
+    liveAutomationProviders: {
+      browser_speech: 'Browser microphone (Web Speech)',
+      local_whisper: 'Whisper / Local agent (REST/WS)',
+      gemini_live: 'Gemini Live / Remote engine',
+      manual_feed: 'Text feed / Simulation',
+    },
+    liveAutomationLanguageLabel: 'Listening language',
+    liveAutomationThresholdLabel: 'Confidence threshold',
+    liveAutomationAllowJumpsLabel:
+      'Handle repetitions, section jumps (e.g. Chorus), and improvisations',
+    liveAutomationMicStart: '🎙 Start microphone listening',
+    liveAutomationMicStop: '⏹ Stop microphone',
+    liveAutomationMicUnsupported:
+      'Web Speech API is unavailable in this browser: use a local/remote STT engine or the text feed.',
+    liveAutomationTranscriptPlaceholder:
+      'Send or simulate a sung lyric line to test section matching…',
+    liveAutomationSendTranscriptButton: 'Analyze sung line',
+    liveAutomationLastTranscriptLabel: 'Last received transcript',
+    liveAutomationMatchedSlideLabel: 'Estimated position',
+    liveAutomationPredictedNextLabel: 'Predicted next section',
+    liveAutomationApplyMatchButton: 'Jump to matched slide',
+    liveAutomationAutoAdvancedBadge: 'Auto-advanced',
+    lyrics: 'Mobile Lyrics (Audience smartphones)',
+    liveOpenLyricsDisplay: 'Open Mobile Lyrics (/display/lyrics)',
+    liveCopyLyricsUrl: 'Copy Mobile Lyrics URL',
+    liveSubtitlesToggleLabel: 'Multilingual subtitles',
+    liveSubtitlesActive: 'Subtitles on',
+    liveSubtitlesHidden: 'Subtitles off',
+    songSectionTranslationLabel: 'Multilingual Translation / Subtitle (optional)',
+    songSectionTranslationPlaceholder:
+      'Second-language translation displayed as a subtitle beneath the main lyrics…',
+    songSectionAutoTranslateEn: '+ Auto-translate draft EN',
+    songSectionAutoTranslateIt: '+ Auto-translate draft IT',
+    bibleSecondaryTranslationLabel: 'Secondary bilingual translation (Subtitle)',
+    bibleSecondaryTranslationNone: 'None (primary translation only)',
+    customSlideSecondaryBodyLabel: 'Multilingual Subtitle / Translation (optional)',
+    customSlideSecondaryBodyPlaceholder:
+      'Second-language text (use --- to align multiple slides)…',
+    mobileLyricsHeading: 'Mobile Lyrics',
+    mobileLyricsFollowLive: 'Follow live slide',
+    liveAudioRecHeading: 'Live Session Audio Recording',
+    liveAudioRecDescription:
+      'Record live session audio from your microphone or line-in input and download the local audio track.',
+    liveAudioRecStart: '⏺ Start recording',
+    liveAudioRecPause: '⏸ Pause',
+    liveAudioRecResume: '▶ Resume',
+    liveAudioRecStop: '⏹ Stop recording',
+    liveAudioRecDownload: '⬇ Download recording (.wav)',
+    liveAudioRecClear: 'New recording',
   },
 };
 

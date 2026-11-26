@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } fr
 import type { Socket } from 'socket.io-client';
 import {
   IMAGE_FIT_MODES,
+  isPdfMimeType,
   mediaAssetToScheduleItem,
   type ImageFitMode,
   type LiveCommandAck,
@@ -236,7 +237,7 @@ export function MediaPanel({
                 id="media-file"
                 type="file"
                 required
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,application/pdf"
                 onChange={handleFileChange}
                 className="w-full text-xs"
               />
@@ -347,27 +348,57 @@ export function MediaPanel({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {assets.map((asset) => (
-              <article
-                key={asset.id}
-                className="flex flex-col overflow-hidden rounded-md border border-slate-200 dark:border-slate-800"
-              >
-                <div className="aspect-video w-full overflow-hidden bg-black">
-                  <img
-                    src={asset.url}
-                    alt={asset.title}
-                    referrerPolicy="no-referrer"
-                    className={`h-full w-full ${FIT_CLASSES[asset.fitMode]}`}
-                  />
-                </div>
-                <div className="flex flex-1 flex-col justify-between space-y-3 p-3">
-                  <div>
-                    <h3 className="truncate text-sm font-semibold">{asset.title}</h3>
-                    <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                      {asset.mimeType.replace('image/', '').toUpperCase()} ·{' '}
-                      {formatBytes(asset.sizeBytes)}
-                      {asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ''}
-                    </p>
+            {assets.map((asset) => {
+              const isVideo = asset.mimeType.startsWith('video/');
+              const isPdf = isPdfMimeType(asset.mimeType);
+              return (
+                <article
+                  key={asset.id}
+                  className="flex flex-col overflow-hidden rounded-md border border-slate-200 dark:border-slate-800"
+                >
+                  <div className="aspect-video w-full overflow-hidden bg-black">
+                    {isVideo ? (
+                      <video
+                        src={asset.url}
+                        muted
+                        loop
+                        autoPlay
+                        playsInline
+                        className={`h-full w-full ${FIT_CLASSES[asset.fitMode]}`}
+                      />
+                    ) : isPdf ? (
+                      <div className="flex h-full w-full flex-col items-center justify-center bg-slate-900 p-4 text-center text-white">
+                        <span className="rounded bg-amber-500/20 px-2.5 py-1 text-xs font-bold tracking-wider text-amber-300 uppercase">
+                          {t.mediaPdfBadge}
+                        </span>
+                        <p className="mt-2 line-clamp-2 text-xs font-medium text-slate-200">
+                          {asset.title}
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-400 tabular-nums">
+                          {Math.max(1, asset.width || 1)} {t.mediaPagesCountLabel}
+                        </p>
+                      </div>
+                    ) : (
+                      <img
+                        src={asset.url}
+                        alt={asset.title}
+                        referrerPolicy="no-referrer"
+                        className={`h-full w-full ${FIT_CLASSES[asset.fitMode]}`}
+                      />
+                    )}
+                  </div>
+                  <div className="flex flex-1 flex-col justify-between space-y-3 p-3">
+                    <div>
+                      <h3 className="truncate text-sm font-semibold">{asset.title}</h3>
+                      <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                        {asset.mimeType.replace(/^(image|video|application)\//, '').toUpperCase()} ·{' '}
+                        {formatBytes(asset.sizeBytes)}
+                        {isPdf
+                          ? ` · ${Math.max(1, asset.width || 1)} ${t.mediaPagesCountLabel}`
+                          : asset.width > 0 && asset.height > 0
+                            ? ` · ${asset.width}×${asset.height}`
+                            : ''}
+                      </p>
                     {asset.tags.length > 0 && (
                       <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
                         {asset.tags.join(' · ')}
@@ -376,7 +407,7 @@ export function MediaPanel({
                   </div>
 
                   <div className="space-y-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
-                    {canWrite && (
+                    {canWrite && !isPdf && (
                       <select
                         aria-label={`${t.mediaFitLabel} ${asset.title}`}
                         value={asset.fitMode}
@@ -426,7 +457,8 @@ export function MediaPanel({
                   </div>
                 </div>
               </article>
-            ))}
+            );
+          })}
           </div>
         )}
       </section>

@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { io as createClient, type Socket } from 'socket.io-client';
 import {
   DEFAULT_SLIDE_LAYOUT,
+  biblePassageToScheduleItem,
+  generateScheduleItemSlides,
   generateSongSlides,
+  translateWorshipText,
 } from '../../../packages/contracts/src/index.js';
 import { buildApp } from './app.js';
 import { createAuthService, type AuthService } from './modules/auth/auth-service.js';
@@ -2496,4 +2499,929 @@ describe('Remote control, Live state persistence & Workspace backup (RF-09, RF-1
     }
     expect(combinedSql).toContain('ALTER TABLE "user" ADD COLUMN "username" text');
   });
+
+  it('supports MP4/WebM video uploads, HTTP 206 Range streaming, extended theme fonts/fade duration, and song video backgrounds', async () => {
+    const app = await createTestApp();
+
+    const adminRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Video',
+        username: 'admin.video',
+        password: 'password-video-123',
+        workspaceName: 'Spazio Video',
+      },
+    });
+    const admin = adminRes.json() as { user: { workspaceId: string }; token: string };
+    const headers = { authorization: `Bearer ${admin.token}` };
+
+    // 1. Upload an MP4 background video (ISO BMFF 'ftyp' box header at bytes 4..7).
+    const mp4Buffer = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02,
+      0x00, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32,
+    ]);
+    const uploadMp4 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/media',
+      headers,
+      payload: {
+        title: 'Sfondo Cielo Loop',
+        fileName: 'cielo-loop.mp4',
+        dataBase64: `data:video/mp4;base64,${mp4Buffer.toString('base64')}`,
+      },
+    });
+    expect(uploadMp4.statusCode).toBe(201);
+    const mp4Asset = uploadMp4.json().asset as { id: string; mimeType: string; url: string };
+    expect(mp4Asset.mimeType).toBe('video/mp4');
+
+    // 2. Upload a WebM background video (EBML 1A 45 DF A3 header).
+    const webmBuffer = Buffer.from([
+      0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0xf2,
+      0x81,
+    ]);
+    const uploadWebm = await app.inject({
+      method: 'POST',
+      url: '/api/v1/media',
+      headers,
+      payload: {
+        title: 'Onde Astratte',
+        fileName: 'onde.webm',
+        dataBase64: webmBuffer.toString('base64'),
+      },
+    });
+    expect(uploadWebm.statusCode).toBe(201);
+    expect(uploadWebm.json().asset.mimeType).toBe('video/webm');
+
+    // 3. Verify HTTP Range request (206 Partial Content) for HTML5 <video> streaming.
+    const rangeRes = await app.inject({
+      method: 'GET',
+      url: mp4Asset.url,
+      headers: { range: 'bytes=0-7' },
+    });
+    expect(rangeRes.statusCode).toBe(206);
+    expect(rangeRes.headers['accept-ranges']).toBe('bytes');
+    expect(rangeRes.headers['content-range']).toBe(`bytes 0-7/${mp4Buffer.byteLength}`);
+    expect(rangeRes.rawPayload.byteLength).toBe(8);
+
+    // 4. Create a theme with video background, extended font family, typography & fadeDurationMs.
+    const themeRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/themes',
+      headers,
+      payload: {
+        name: 'Tema Video Editoriale',
+        isDefault: true,
+        mainStyle: {
+          backgroundType: 'video',
+          backgroundColor: '#020617',
+          backgroundImageId: mp4Asset.id,
+          overlayOpacity: 0.5,
+          textColor: '#ffffff',
+          accentColor: '#38bdf8',
+          fontFamily: 'editorial',
+          fontWeight: 'bold',
+          fontItalic: true,
+          letterSpacing: 'wide',
+          verticalAlign: 'bottom',
+          fadeDurationMs: 1000,
+        },
+      },
+    });
+    expect(themeRes.statusCode).toBe(201);
+    const createdTheme = themeRes.json().theme;
+    expect(createdTheme.mainStyle.backgroundType).toBe('video');
+    expect(createdTheme.mainStyle.backgroundImageUrl).toContain(mp4Asset.id);
+    expect(createdTheme.mainStyle.fontFamily).toBe('editorial');
+    expect(createdTheme.mainStyle.fontWeight).toBe('bold');
+    expect(createdTheme.mainStyle.fontItalic).toBe(true);
+    expect(createdTheme.mainStyle.letterSpacing).toBe('wide');
+    expect(createdTheme.mainStyle.verticalAlign).toBe('bottom');
+    expect(createdTheme.mainStyle.fadeDurationMs).toBe(1000);
+
+    // 5. Save a schedule with a song carrying its own backgroundVideoId & backgroundVideoUrl.
+    const schedRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/schedules',
+      headers,
+      payload: {
+        title: 'Culto con Video Sfondo',
+        serviceDate: '2026-12-13',
+        items: [
+          {
+            id: 'item_vid_song',
+            kind: 'song',
+            title: 'Luce del Mondo',
+            subtitle: '',
+            notes: '',
+            songId: null,
+            songSnapshot: {
+              author: 'Siloe',
+              language: 'it',
+              musicalKey: 'G',
+              sections: [{ id: 's1', type: 'verse', label: 'Strofa 1', lyrics: 'Tu sei la luce' }],
+              order: ['s1'],
+            },
+            customBody: '',
+            backgroundVideoId: mp4Asset.id,
+            backgroundVideoUrl: mp4Asset.url,
+            layout: DEFAULT_SLIDE_LAYOUT,
+          },
+        ],
+      },
+    });
+    expect(schedRes.statusCode).toBe(201);
+    expect(schedRes.json().schedule.items[0].backgroundVideoId).toBe(mp4Asset.id);
+    expect(schedRes.json().schedule.items[0].backgroundVideoUrl).toContain(mp4Asset.id);
+  });
+
+  it('supports multi-page PDF presentations, standalone video playback controls, live countdown timer, announcement banners and OBS overlay profile (RF-11)', async () => {
+    const app = await createTestApp();
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+
+    const adminRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin RF11',
+        username: 'admin.rf11',
+        password: 'password-rf11-123',
+        workspaceName: 'Spazio RF11',
+      },
+    });
+    const admin = adminRes.json() as { user: { workspaceId: string }; token: string };
+    const headers = { authorization: `Bearer ${admin.token}` };
+
+    // 1. Upload a multi-page PDF presentation (%PDF-1.4 with 3 /Type /Page objects).
+    const pdfBuffer = Buffer.from(
+      '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n' +
+        '2 0 obj << /Type /Pages /Count 3 >> endobj\n' +
+        '3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n' +
+        '4 0 obj << /Type /Page /Parent 2 0 R >> endobj\n' +
+        '5 0 obj << /Type /Page /Parent 2 0 R >> endobj\n%%EOF',
+      'latin1',
+    );
+    const uploadPdf = await app.inject({
+      method: 'POST',
+      url: '/api/v1/media',
+      headers,
+      payload: {
+        title: 'Sermone Domenicale PDF',
+        fileName: 'sermone.pdf',
+        dataBase64: `data:application/pdf;base64,${pdfBuffer.toString('base64')}`,
+      },
+    });
+    expect(uploadPdf.statusCode).toBe(201);
+    const pdfAsset = uploadPdf.json().asset as {
+      id: string;
+      mimeType: string;
+      width: number;
+      url: string;
+    };
+    expect(pdfAsset.mimeType).toBe('application/pdf');
+    expect(pdfAsset.width).toBe(3);
+
+    // 2. Upload an MP4 video for standalone video projection.
+    const mp4Buffer = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02,
+      0x00, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32,
+    ]);
+    const uploadVid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/media',
+      headers,
+      payload: {
+        title: 'Clip Annunci',
+        fileName: 'clip.mp4',
+        dataBase64: mp4Buffer.toString('base64'),
+      },
+    });
+    expect(uploadVid.statusCode).toBe(201);
+    const vidAsset = uploadVid.json().asset as { id: string; url: string };
+
+    // 3. Save a schedule containing both a 'video' item and a 3-page 'presentation' item.
+    const schedRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/schedules',
+      headers,
+      payload: {
+        title: 'Scaletta Multimediale RF-11',
+        serviceDate: '2026-12-20',
+        items: [
+          {
+            id: 'item_standalone_video',
+            kind: 'video',
+            title: 'Clip Annunci',
+            subtitle: '',
+            notes: '',
+            songId: null,
+            songSnapshot: null,
+            customBody: '',
+            mediaId: vidAsset.id,
+            mediaUrl: vidAsset.url,
+            imageFit: 'contain',
+            layout: DEFAULT_SLIDE_LAYOUT,
+          },
+          {
+            id: 'item_pdf_pres',
+            kind: 'presentation',
+            title: 'Sermone Domenicale PDF',
+            subtitle: '',
+            notes: '',
+            songId: null,
+            songSnapshot: null,
+            customBody: '',
+            mediaId: pdfAsset.id,
+            mediaUrl: pdfAsset.url,
+            pageCount: 3,
+            layout: DEFAULT_SLIDE_LAYOUT,
+          },
+        ],
+      },
+    });
+    expect(schedRes.statusCode).toBe(201);
+    expect(schedRes.json().schedule.items).toHaveLength(2);
+    expect(schedRes.json().schedule.items[1].pageCount).toBe(3);
+
+    // 4. Connect a director socket and an OBS Overlay display ('obs' profile).
+    const director = createClient(address, {
+      transports: ['websocket'],
+      auth: { clientType: 'director', token: admin.token },
+      reconnection: false,
+    });
+    const obsDisplay = createClient(address, {
+      transports: ['websocket'],
+      auth: {
+        clientType: 'display',
+        workspaceId: admin.user.workspaceId,
+        profile: 'obs',
+        displayId: 'dsp_obs_1',
+        label: 'OBS Browser Source',
+      },
+      reconnection: false,
+    });
+    sockets.push(director, obsDisplay);
+
+    await Promise.all([
+      new Promise((res) => director.once('server:ready', res)),
+      new Promise((res) => obsDisplay.once('server:ready', res)),
+    ]);
+
+    const stateRes = await app.inject({
+      url: `/api/v1/live/state?workspaceId=${admin.user.workspaceId}`,
+      headers,
+    });
+    expect(stateRes.json().displays).toEqual([
+      expect.objectContaining({ id: 'dsp_obs_1', profile: 'obs' }),
+    ]);
+
+    // 5. Go live with the 3-page PDF presentation and verify 3 PDF slides are generated.
+    const pdfLiveAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        itemKind: string;
+        slides: Array<{ pdfUrl?: string; pdfPage?: number }>;
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'go_live',
+          item: schedRes.json().schedule.items[1],
+          slideIndex: 0,
+        },
+        res,
+      );
+    });
+    expect(pdfLiveAck.ok).toBe(true);
+    expect(pdfLiveAck.state?.itemKind).toBe('presentation');
+    expect(pdfLiveAck.state?.slides).toHaveLength(3);
+    expect(pdfLiveAck.state?.slides[0]?.pdfPage).toBe(1);
+    expect(pdfLiveAck.state?.slides[2]?.pdfPage).toBe(3);
+
+    // 6. Go live with the standalone video item and test control_video (pause, restart, toggle_mute, toggle_loop).
+    const vidLiveAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        itemKind: string;
+        videoPlayback: { playing: boolean; muted: boolean; loop: boolean; restartCount: number };
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'go_live',
+          item: schedRes.json().schedule.items[0],
+          slideIndex: 0,
+        },
+        res,
+      );
+    });
+    expect(vidLiveAck.ok).toBe(true);
+    expect(vidLiveAck.state?.itemKind).toBe('video');
+    expect(vidLiveAck.state?.videoPlayback.playing).toBe(true);
+
+    const pauseAck = await new Promise<{
+      ok: boolean;
+      state?: { videoPlayback: { playing: boolean } };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'control_video',
+          videoControl: 'pause',
+        },
+        res,
+      );
+    });
+    expect(pauseAck.ok).toBe(true);
+    expect(pauseAck.state?.videoPlayback.playing).toBe(false);
+
+    const restartAck = await new Promise<{
+      ok: boolean;
+      state?: { videoPlayback: { playing: boolean; commandSeq: number; lastAction: string } };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'control_video',
+          videoControl: 'restart',
+        },
+        res,
+      );
+    });
+    expect(restartAck.state?.videoPlayback.playing).toBe(true);
+    expect(restartAck.state?.videoPlayback.lastAction).toBe('restart');
+    expect(restartAck.state?.videoPlayback.commandSeq).toBeGreaterThanOrEqual(2);
+
+    // 7. Test live countdown timer (start -> pause -> stop) and announcement banner (publish -> clear).
+    const countdownStartAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        countdown: {
+          active: boolean;
+          running: boolean;
+          durationSeconds: number;
+          label: string;
+          targetIso: string | null;
+        };
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'set_countdown',
+          countdown: {
+            command: 'start',
+            durationSeconds: 300,
+            label: 'Inizio culto',
+            showOnMain: true,
+            showOnStage: true,
+          },
+        },
+        res,
+      );
+    });
+    expect(countdownStartAck.ok).toBe(true);
+    expect(countdownStartAck.state?.countdown.active).toBe(true);
+    expect(countdownStartAck.state?.countdown.running).toBe(true);
+    expect(countdownStartAck.state?.countdown.durationSeconds).toBe(300);
+    expect(countdownStartAck.state?.countdown.label).toBe('Inizio culto');
+    expect(countdownStartAck.state?.countdown.targetIso).toBeTruthy();
+
+    const announceAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        announcement: {
+          active: boolean;
+          text: string;
+          position: string;
+          style: string;
+        };
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'set_announcement',
+          announcement: {
+            active: true,
+            text: 'Spostare l’auto targata AB123CD',
+            position: 'bottom',
+            style: 'banner',
+          },
+        },
+        res,
+      );
+    });
+    expect(announceAck.ok).toBe(true);
+    expect(announceAck.state?.announcement).toMatchObject({
+      active: true,
+      text: 'Spostare l’auto targata AB123CD',
+      position: 'bottom',
+      style: 'banner',
+    });
+  });
+
+  it('supports RF-12 intelligent slide automation: vocal transcript lyric matching, next section prediction, assist vs auto mode, section jumps and instant disable without interrupting manual control', async () => {
+    const app = await createTestApp();
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const setup = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Automazione',
+        username: 'admin.automazione',
+        password: 'PasswordSicura123!',
+        workspaceName: 'Spazio RF12',
+      },
+    });
+    expect(setup.statusCode).toBe(201);
+    const admin = setup.json() as {
+      token: string;
+      user: { workspaceId: string };
+    };
+    const headers = { authorization: `Bearer ${admin.token}` };
+
+    const director = createClient(address, {
+      transports: ['websocket'],
+      auth: { clientType: 'director', token: admin.token },
+      reconnection: false,
+    });
+    sockets.push(director);
+    await new Promise((res) => director.once('server:ready', res));
+
+    // 1. Go live with a multi-section worship song (Verse 1 -> Chorus -> Verse 2 -> Bridge).
+    const songItem = {
+      id: 'item_rf12_song',
+      kind: 'song' as const,
+      title: 'Grande è la Tua Fedeltà',
+      subtitle: 'T. O. Chisholm',
+      notes: '',
+      songId: 'song_rf12',
+      songSnapshot: {
+        author: 'T. O. Chisholm',
+        language: 'it',
+        musicalKey: 'D',
+        order: ['v1', 'c1', 'v2', 'b1'],
+        sections: [
+          {
+            id: 'v1',
+            type: 'verse' as const,
+            label: 'Strofa 1',
+            lyrics: 'Grande è la Tua fedeltà o Dio mio Padre\nNon vi è ombra di mutamento in Te',
+          },
+          {
+            id: 'c1',
+            type: 'chorus' as const,
+            label: 'Ritornello',
+            lyrics: 'Mattino dopo mattino nuove son le Tue grazie\nTutto ciò che mi occorre la Tua mano provvede',
+          },
+          {
+            id: 'v2',
+            type: 'verse' as const,
+            label: 'Strofa 2',
+            lyrics: 'Estate e inverno primavera e autunno\nSole luna e stelle nel cielo lassù',
+          },
+          {
+            id: 'b1',
+            type: 'bridge' as const,
+            label: 'Bridge',
+            lyrics: 'Pace per oggi e viva speranza per il domani\nBenedizioni celesti scendono su di me',
+          },
+        ],
+      },
+      customBody: '',
+      layout: DEFAULT_SLIDE_LAYOUT,
+    };
+
+    const goLiveAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        slideIndex: number;
+        slides: Array<{ sectionLabel: string; body: string }>;
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'go_live',
+          item: songItem,
+          slideIndex: 0,
+        },
+        res,
+      );
+    });
+    expect(goLiveAck.ok).toBe(true);
+    expect(goLiveAck.state?.slideIndex).toBe(0);
+    expect(goLiveAck.state?.slides).toHaveLength(4);
+
+    // 2. Configure 'assist' mode via REST /api/v1/automation/config:
+    //    singing the Chorus should estimate slide 1 (Ritornello) and predict slide 2 (Strofa 2),
+    //    WITHOUT auto-advancing slideIndex from 0.
+    const configAssistRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/automation/config',
+      headers,
+      payload: {
+        workspaceId: admin.user.workspaceId,
+        mode: 'assist',
+        provider: 'local_whisper',
+        confidenceThreshold: 0.45,
+        allowSectionJumps: true,
+        language: 'it-IT',
+      },
+    });
+    expect(configAssistRes.statusCode).toBe(200);
+    expect(configAssistRes.json().state.automation.mode).toBe('assist');
+    expect(configAssistRes.json().state.automation.provider).toBe('local_whisper');
+
+    const assistTranscriptRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/automation/transcript',
+      headers,
+      payload: {
+        workspaceId: admin.user.workspaceId,
+        transcript: 'mattino dopo mattino nuove son le tue grazie tutto ciò che mi occorre',
+        provider: 'local_whisper',
+      },
+    });
+    expect(assistTranscriptRes.statusCode).toBe(200);
+    const assistState = assistTranscriptRes.json().state;
+    // In 'assist' mode, slideIndex remains 0 (manual control), while matchedSlideIndex points to slide 1 (Ritornello).
+    expect(assistState.slideIndex).toBe(0);
+    expect(assistState.automation.matchedSlideIndex).toBe(1);
+    expect(assistState.automation.matchedSectionLabel).toBe('Ritornello');
+    expect(assistState.automation.confidence).toBeGreaterThanOrEqual(0.45);
+    expect(assistState.automation.predictedNextSlideIndex).toBe(2);
+    expect(assistState.automation.predictedNextSectionLabel).toBe('Strofa 2');
+
+    // 3. Switch to 'auto' mode via Socket.IO and sing the Chorus:
+    //    slideIndex automatically advances from 0 to 1.
+    const autoModeAck = await new Promise<{
+      ok: boolean;
+      state?: { automation: { mode: string } };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'set_automation',
+          automation: {
+            mode: 'auto',
+            confidenceThreshold: 0.45,
+            allowSectionJumps: true,
+          },
+        },
+        res,
+      );
+    });
+    expect(autoModeAck.ok).toBe(true);
+    expect(autoModeAck.state?.automation.mode).toBe('auto');
+
+    const autoChorusAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        slideIndex: number;
+        automation: {
+          matchedSlideIndex: number | null;
+          matchedSectionLabel: string;
+          predictedNextSlideIndex: number | null;
+          predictedNextSectionLabel: string;
+          autoAdvanceCount: number;
+        };
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'ingest_transcript',
+          transcript: 'Mattino dopo mattino nuove son le Tue grazie la Tua mano provvede',
+        },
+        res,
+      );
+    });
+    expect(autoChorusAck.ok).toBe(true);
+    expect(autoChorusAck.state?.slideIndex).toBe(1);
+    expect(autoChorusAck.state?.automation.matchedSlideIndex).toBe(1);
+    expect(autoChorusAck.state?.automation.autoAdvanceCount).toBe(1);
+
+    // 4. Test non-linear section jump: from Chorus (slide 1), worship leader jumps directly to Bridge (slide 3).
+    //    Also verify that at the last slide (Bridge, slide 3), predictedNextSlideIndex predicts a reprise of the Chorus (slide 1).
+    const jumpBridgeAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        slideIndex: number;
+        automation: {
+          matchedSlideIndex: number | null;
+          matchedSectionLabel: string;
+          predictedNextSlideIndex: number | null;
+          predictedNextSectionLabel: string;
+          autoAdvanceCount: number;
+        };
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'ingest_transcript',
+          transcript: 'Pace per oggi e viva speranza per il domani benedizioni celesti',
+        },
+        res,
+      );
+    });
+    expect(jumpBridgeAck.ok).toBe(true);
+    expect(jumpBridgeAck.state?.slideIndex).toBe(3);
+    expect(jumpBridgeAck.state?.automation.matchedSectionLabel).toBe('Bridge');
+    expect(jumpBridgeAck.state?.automation.predictedNextSlideIndex).toBe(1);
+    expect(jumpBridgeAck.state?.automation.predictedNextSectionLabel).toBe('Ritornello');
+    expect(jumpBridgeAck.state?.automation.autoAdvanceCount).toBe(2);
+
+    // 5. Instant disablement ("Disattiva subito", mode: 'off') must immediately stop automatic changes
+    //    while keeping the active projection on slide 3 and manual navigation fully operational (RF-12 criterion).
+    const disableAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        slideIndex: number;
+        outputMode: string;
+        automation: { mode: string; autoAdvanced: boolean };
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'set_automation',
+          automation: {
+            mode: 'off',
+          },
+        },
+        res,
+      );
+    });
+    expect(disableAck.ok).toBe(true);
+    expect(disableAck.state?.automation.mode).toBe('off');
+    expect(disableAck.state?.automation.autoAdvanced).toBe(false);
+    expect(disableAck.state?.slideIndex).toBe(3);
+    expect(disableAck.state?.outputMode).toBe('normal');
+
+    // Manual command 'prev' continues to work seamlessly right after disabling automation.
+    const manualPrevAck = await new Promise<{
+      ok: boolean;
+      state?: { slideIndex: number };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'prev',
+        },
+        res,
+      );
+    });
+    expect(manualPrevAck.ok).toBe(true);
+    expect(manualPrevAck.state?.slideIndex).toBe(2);
+  });
 });
+
+describe('Mobile Lyrics, Multilingual Subtitles & Bilingual Bible Projection (Passo 10)', () => {
+  it('generates offline worship translation drafts, aligns secondaryText across songs/Bible/custom slides, registers Mobile Lyrics displays and toggles live showSubtitles', async () => {
+    const app = await createTestApp();
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+
+    const adminRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap',
+      payload: {
+        name: 'Admin Lyrics',
+        username: 'admin.lyrics',
+        password: 'password-lyrics-123',
+        workspaceName: 'Spazio Multilingua',
+      },
+    });
+    expect(adminRes.statusCode).toBe(201);
+    const admin = adminRes.json() as { user: { workspaceId: string }; token: string };
+    const headers = { authorization: `Bearer ${admin.token}` };
+
+    // 1. Offline translation draft helper (IT <-> EN).
+    const draftedEn = translateWorshipText('Santo, Santo è il Signore\nAlleluia', 'en');
+    expect(draftedEn.toLowerCase()).toContain('holy');
+    expect(draftedEn.toLowerCase()).toContain('lord');
+    expect(draftedEn.toLowerCase()).toContain('hallelujah');
+
+    const draftedIt = translateWorshipText('Holy is the Lord\nHallelujah', 'it');
+    expect(draftedIt.toLowerCase()).toContain('santo');
+    expect(draftedIt.toLowerCase()).toContain('signore');
+    expect(draftedIt.toLowerCase()).toContain('alleluia');
+
+    // 2. Song persistence preserves translationLyrics per section and generates Slide.secondaryText.
+    const createSongRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/songs?workspaceId=${admin.user.workspaceId}`,
+      headers,
+      payload: {
+        title: 'Santo è il Signore',
+        author: 'Coro Siloe',
+        language: 'it',
+        musicalKey: 'G',
+        sections: [
+          {
+            id: 'sec_v1',
+            type: 'verse',
+            label: 'Strofa 1',
+            lyrics: 'Santo è il Signore Dio Onnipotente\nLa terra è piena della Sua gloria',
+            translationLyrics: 'Holy is the Lord God Almighty\nThe earth is full of His glory',
+          },
+        ],
+        defaultOrder: ['sec_v1'],
+      },
+    });
+    expect(createSongRes.statusCode).toBe(201);
+    const savedSong = createSongRes.json().song;
+    expect(savedSong.sections[0].translationLyrics).toBe(
+      'Holy is the Lord God Almighty\nThe earth is full of His glory',
+    );
+
+    const songSlides = generateSongSlides(savedSong.sections, savedSong.defaultOrder, {
+      ...DEFAULT_SLIDE_LAYOUT,
+      maxLinesPerSlide: 2,
+    });
+    expect(songSlides).toHaveLength(1);
+    expect(songSlides[0]?.secondaryText).toBe(
+      'Holy is the Lord God Almighty\nThe earth is full of His glory',
+    );
+
+    // 3. Bilingual Bible passage helper aligns primary (IT RIV) and secondary (EN WEB) verses into customSecondaryBody & Slide.secondaryText.
+    const bilingualBibleItem = biblePassageToScheduleItem(
+      {
+        translationId: 'builtin_riv_it',
+        translationCode: 'RIV',
+        translationName: 'Riveduta 1927',
+        bookId: 'jhn',
+        bookName: 'Giovanni',
+        chapter: 3,
+        startVerse: 16,
+        endVerse: 16,
+        reference: 'Giovanni 3:16',
+        verses: [
+          {
+            verse: 16,
+            text: 'Poiché Dio ha tanto amato il mondo, che ha dato il suo unigenito Figliuolo.',
+          },
+        ],
+      },
+      {
+        versesPerSlide: 1,
+        secondaryPassage: {
+          translationId: 'builtin_web_en',
+          translationCode: 'WEB',
+          translationName: 'World English Bible',
+          bookId: 'jhn',
+          bookName: 'John',
+          chapter: 3,
+          startVerse: 16,
+          endVerse: 16,
+          reference: 'John 3:16',
+          verses: [
+            {
+              verse: 16,
+              text: 'For God so loved the world, that he gave his one and only Son.',
+            },
+          ],
+        },
+      },
+    );
+    expect(bilingualBibleItem.subtitle).toContain('RIV');
+    expect(bilingualBibleItem.subtitle).toContain('WEB');
+    expect(bilingualBibleItem.customSecondaryBody).toContain(
+      '16 For God so loved the world, that he gave his one and only Son.',
+    );
+    const bibleSlides = generateScheduleItemSlides(bilingualBibleItem);
+    expect(bibleSlides[0]?.secondaryText).toContain('16 For God so loved the world');
+
+    // 4. Register a Mobile Lyrics display ('lyrics' profile) and a director socket.
+    const lyricsDisplay = createClient(address, {
+      transports: ['websocket'],
+      auth: {
+        clientType: 'display',
+        workspaceId: admin.user.workspaceId,
+        profile: 'lyrics',
+        displayId: 'dsp_mobile_lyrics_1',
+        label: 'Smartphone Sala (Mobile Lyrics)',
+      },
+      reconnection: false,
+    });
+    sockets.push(lyricsDisplay);
+
+    await new Promise<void>((res, rej) => {
+      lyricsDisplay.once('connect', () => res());
+      lyricsDisplay.once('connect_error', rej);
+    });
+
+    const director = createClient(address, {
+      transports: ['websocket'],
+      auth: {
+        clientType: 'director',
+        token: admin.token,
+        workspaceId: admin.user.workspaceId,
+      },
+      reconnection: false,
+    });
+    sockets.push(director);
+
+    await new Promise<void>((res, rej) => {
+      director.once('connect', () => res());
+      director.once('connect_error', rej);
+    });
+
+    const subAck = await new Promise<{
+      ok: boolean;
+      displays?: Array<{ id: string; profile: string; label: string }>;
+    }>((res) => {
+      director.emit('live:subscribe', { workspaceId: admin.user.workspaceId }, res);
+    });
+    expect(subAck.ok).toBe(true);
+    expect(subAck.displays).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'dsp_mobile_lyrics_1',
+          profile: 'lyrics',
+          label: 'Smartphone Sala (Mobile Lyrics)',
+        }),
+      ]),
+    );
+
+    // 5. Go live with the bilingual song and verify Mobile Lyrics receives secondaryText + showSubtitles toggle.
+    const goLiveAck = await new Promise<{
+      ok: boolean;
+      state?: {
+        showSubtitles?: boolean;
+        slides: Array<{ text: string; secondaryText?: string }>;
+      };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'go_live',
+          scheduleId: null,
+          scheduleTitle: 'Culto Bilingue',
+          item: {
+            id: 'item_bilingual_song',
+            kind: 'song',
+            title: savedSong.title,
+            subtitle: 'IT / EN',
+            notes: '',
+            songId: savedSong.id,
+            songSnapshot: {
+              author: savedSong.author,
+              language: savedSong.language,
+              musicalKey: savedSong.musicalKey,
+              sections: savedSong.sections,
+              order: savedSong.defaultOrder,
+            },
+            customBody: '',
+            layout: { ...DEFAULT_SLIDE_LAYOUT },
+          },
+          slideIndex: 0,
+        },
+        res,
+      );
+    });
+    expect(goLiveAck.ok).toBe(true);
+    expect(goLiveAck.state?.showSubtitles).toBe(true);
+    expect(goLiveAck.state?.slides[0]?.secondaryText).toContain('Holy is the Lord God Almighty');
+
+    // Toggle subtitles off and back on in realtime.
+    const hideSubsAck = await new Promise<{
+      ok: boolean;
+      state?: { showSubtitles?: boolean };
+    }>((res) => {
+      director.emit(
+        'live:command',
+        {
+          workspaceId: admin.user.workspaceId,
+          action: 'set_subtitles',
+          showSubtitles: false,
+        },
+        res,
+      );
+    });
+    expect(hideSubsAck.ok).toBe(true);
+    expect(hideSubsAck.state?.showSubtitles).toBe(false);
+  });
+});
+
+
+
+

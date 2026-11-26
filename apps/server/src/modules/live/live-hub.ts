@@ -1,11 +1,20 @@
 import {
+  DEFAULT_LIVE_AUTOMATION_STATE,
   DEFAULT_SLIDE_LAYOUT,
   generateScheduleItemSlides,
+  isAutomationMode,
   isImageFitMode,
   isLiveOutputMode,
+  isOutputProfile,
   isScheduleItemKind,
+  isSttProviderId,
+  isVideoControlAction,
+  matchTranscriptToSlides,
   type ConnectedDisplay,
+  type LiveAnnouncementState,
+  type LiveAutomationState,
   type LiveCommandPayload,
+  type LiveCountdownState,
   type LiveStateSnapshot,
   type OutputProfile,
   type PresentationTheme,
@@ -80,22 +89,37 @@ function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
       ? sanitizeString(obj.themeId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
       : null;
 
+  const rawBgVideoId =
+    typeof obj.backgroundVideoId === 'string' && obj.backgroundVideoId.trim().length > 0
+      ? sanitizeString(obj.backgroundVideoId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
+      : null;
+  const rawBgVideoUrl =
+    typeof obj.backgroundVideoUrl === 'string' ? obj.backgroundVideoUrl.trim() : '';
+  const safeBgVideoUrl =
+    /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(rawBgVideoUrl)
+      ? rawBgVideoUrl
+      : null;
+
   if (kind === 'song' && obj.songSnapshot && typeof obj.songSnapshot === 'object') {
     const snap = obj.songSnapshot as Record<string, unknown>;
     const rawSections = Array.isArray(snap.sections) ? snap.sections : [];
     const sections = rawSections
       .slice(0, 60)
       .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
-      .map((s, idx) => ({
-        id: sanitizeString(s.id, 48) || `sec_${idx + 1}`,
-        type:
-          typeof s.type === 'string' &&
-          ['verse', 'chorus', 'pre_chorus', 'bridge', 'intro', 'outro', 'tag'].includes(s.type)
-            ? (s.type as 'verse' | 'chorus' | 'pre_chorus' | 'bridge' | 'intro' | 'outro' | 'tag')
-            : 'verse',
-        label: sanitizeString(s.label, 60) || `Sezione ${idx + 1}`,
-        lyrics: sanitizeString(s.lyrics, 8000),
-      }))
+      .map((s, idx) => {
+        const translationLyrics = sanitizeString(s.translationLyrics, 8000);
+        return {
+          id: sanitizeString(s.id, 48) || `sec_${idx + 1}`,
+          type:
+            typeof s.type === 'string' &&
+            ['verse', 'chorus', 'pre_chorus', 'bridge', 'intro', 'outro', 'tag'].includes(s.type)
+              ? (s.type as 'verse' | 'chorus' | 'pre_chorus' | 'bridge' | 'intro' | 'outro' | 'tag')
+              : 'verse',
+          label: sanitizeString(s.label, 60) || `Sezione ${idx + 1}`,
+          lyrics: sanitizeString(s.lyrics, 8000),
+          ...(translationLyrics ? { translationLyrics } : {}),
+        };
+      })
       .filter((s) => s.lyrics.length > 0);
 
     const validIds = new Set(sections.map((s) => s.id));
@@ -121,15 +145,35 @@ function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
       customBody: '',
       layout,
       themeId,
+      backgroundVideoId: rawBgVideoId,
+      backgroundVideoUrl: safeBgVideoUrl,
     };
   }
 
+  const isMediaKind = kind === 'image' || kind === 'video' || kind === 'presentation';
   const rawMediaUrl = typeof obj.mediaUrl === 'string' ? obj.mediaUrl.trim() : '';
   const safeMediaUrl =
-    kind === 'image' &&
+    isMediaKind &&
     /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(rawMediaUrl)
       ? rawMediaUrl
       : null;
+
+  const pageCount =
+    kind === 'presentation'
+      ? Math.max(
+          1,
+          Math.min(
+            200,
+            Math.floor(
+              typeof obj.pageCount === 'number' && Number.isFinite(obj.pageCount)
+                ? obj.pageCount
+                : 1,
+            ),
+          ),
+        )
+      : undefined;
+
+  const customSecondaryBody = sanitizeString(obj.customSecondaryBody, 16000);
 
   return {
     id,
@@ -140,14 +184,21 @@ function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
     songId: null,
     songSnapshot: null,
     customBody: sanitizeString(obj.customBody, 16000),
+    ...(customSecondaryBody ? { customSecondaryBody } : {}),
     layout,
     themeId,
     mediaId:
-      kind === 'image' && typeof obj.mediaId === 'string'
+      isMediaKind && typeof obj.mediaId === 'string'
         ? sanitizeString(obj.mediaId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
         : null,
     mediaUrl: safeMediaUrl,
-    imageFit: kind === 'image' && isImageFitMode(obj.imageFit) ? obj.imageFit : 'contain',
+    imageFit:
+      (kind === 'image' || kind === 'video') && isImageFitMode(obj.imageFit)
+        ? obj.imageFit
+        : 'contain',
+    ...(pageCount !== undefined ? { pageCount } : {}),
+    backgroundVideoId: rawBgVideoId,
+    backgroundVideoUrl: safeBgVideoUrl,
   };
 }
 
@@ -165,6 +216,12 @@ function createInitialState(workspaceId: string, logoTitle = 'Cuelia'): LiveStat
     slideIndex: 0,
     layout: { ...DEFAULT_SLIDE_LAYOUT },
     activeTheme: null,
+    backgroundVideoUrl: null,
+    videoPlayback: null,
+    countdown: null,
+    announcement: null,
+    automation: { ...DEFAULT_LIVE_AUTOMATION_STATE },
+    showSubtitles: true,
     outputMode: 'normal',
     logoTitle,
     stageMessage: '',
@@ -217,11 +274,19 @@ export class LiveHub {
     workspaceId: string;
   }): DisplayRecord {
     const cleanId = sanitizeString(input.displayId, 64) || `dsp_${input.socketId.slice(0, 8)}`;
-    const defaultLabel = input.profile === 'stage' ? 'Monitor palco' : 'Display principale';
+    const normalizedProfile: OutputProfile = isOutputProfile(input.profile)
+      ? input.profile
+      : 'main';
+    const defaultLabel =
+      normalizedProfile === 'stage'
+        ? 'Monitor palco'
+        : normalizedProfile === 'obs'
+          ? 'Overlay OBS'
+          : 'Display principale';
     const record: DisplayRecord = {
       id: cleanId,
       socketId: input.socketId,
-      profile: input.profile === 'stage' ? 'stage' : 'main',
+      profile: normalizedProfile,
       label: sanitizeString(input.label, 80) || defaultLabel,
       workspaceId: input.workspaceId,
       connectedAt: new Date().toISOString(),
@@ -305,6 +370,17 @@ export class LiveHub {
           slideIndex: clampedIndex,
           layout: cleanItem.layout,
           activeTheme: nextTheme,
+          backgroundVideoUrl: cleanItem.backgroundVideoUrl ?? null,
+          videoPlayback:
+            cleanItem.kind === 'video'
+              ? {
+                  playing: true,
+                  muted: false,
+                  loop: false,
+                  commandSeq: (current.videoPlayback?.commandSeq ?? 0) + 1,
+                  lastAction: 'init',
+                }
+              : null,
           // Sending an item live exits black/clear/logo automatically so the operator sees it on screen.
           outputMode: 'normal',
           logoTitle: input.logoTitle || current.logoTitle,
@@ -398,6 +474,191 @@ export class LiveHub {
         return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
       }
 
+      case 'set_background_video': {
+        const rawUrl =
+          typeof payload.backgroundVideoUrl === 'string' ? payload.backgroundVideoUrl.trim() : '';
+        const safeVideoUrl =
+          rawUrl &&
+          /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(rawUrl)
+            ? rawUrl
+            : null;
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          backgroundVideoUrl: safeVideoUrl,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
+      case 'control_video': {
+        if (!isVideoControlAction(payload.videoControl)) {
+          return { ok: false, error: 'INVALID_VIDEO_CONTROL' };
+        }
+        const prev = current.videoPlayback ?? {
+          playing: true,
+          muted: false,
+          loop: false,
+          commandSeq: 0,
+          lastAction: 'init' as const,
+        };
+        const action = payload.videoControl;
+        const nextPlayback = {
+          playing:
+            action === 'play' || action === 'restart'
+              ? true
+              : action === 'pause'
+                ? false
+                : prev.playing,
+          muted: action === 'toggle_mute' ? !prev.muted : prev.muted,
+          loop: action === 'toggle_loop' ? !prev.loop : prev.loop,
+          commandSeq: prev.commandSeq + 1,
+          lastAction: action,
+        };
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          videoPlayback: nextPlayback,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
+      case 'set_countdown': {
+        const raw = payload.countdown;
+        if (!raw || typeof raw !== 'object') {
+          return { ok: false, error: 'INVALID_COUNTDOWN' };
+        }
+        const prev: LiveCountdownState = current.countdown ?? {
+          active: false,
+          running: false,
+          label: '',
+          targetIso: null,
+          remainingSeconds: 300,
+          durationSeconds: 300,
+          showOnMain: true,
+          showOnStage: true,
+        };
+        const cmd = raw.command ?? 'start';
+        const label =
+          raw.label !== undefined ? sanitizeString(raw.label, 80) : prev.label;
+        const showOnMain =
+          typeof raw.showOnMain === 'boolean' ? raw.showOnMain : prev.showOnMain;
+        const showOnStage =
+          typeof raw.showOnStage === 'boolean' ? raw.showOnStage : prev.showOnStage;
+        const requestedDuration =
+          typeof raw.durationSeconds === 'number' && Number.isFinite(raw.durationSeconds)
+            ? Math.max(5, Math.min(7200, Math.floor(raw.durationSeconds)))
+            : prev.durationSeconds;
+
+        let nextCountdown: LiveCountdownState;
+        if (cmd === 'stop') {
+          nextCountdown = {
+            ...prev,
+            active: false,
+            running: false,
+            targetIso: null,
+          };
+        } else if (cmd === 'pause') {
+          const remaining = prev.targetIso
+            ? Math.max(
+                0,
+                Math.ceil((new Date(prev.targetIso).getTime() - Date.now()) / 1000),
+              )
+            : prev.remainingSeconds;
+          nextCountdown = {
+            ...prev,
+            active: true,
+            running: false,
+            label,
+            targetIso: null,
+            remainingSeconds: remaining,
+            showOnMain,
+            showOnStage,
+          };
+        } else if (cmd === 'resume') {
+          const remaining = Math.max(1, prev.remainingSeconds || requestedDuration);
+          nextCountdown = {
+            ...prev,
+            active: true,
+            running: true,
+            label,
+            targetIso: new Date(Date.now() + remaining * 1000).toISOString(),
+            remainingSeconds: remaining,
+            showOnMain,
+            showOnStage,
+          };
+        } else if (cmd === 'reset') {
+          nextCountdown = {
+            active: true,
+            running: false,
+            label,
+            targetIso: null,
+            remainingSeconds: requestedDuration,
+            durationSeconds: requestedDuration,
+            showOnMain,
+            showOnStage,
+          };
+        } else {
+          // 'start'
+          nextCountdown = {
+            active: true,
+            running: true,
+            label,
+            targetIso: new Date(Date.now() + requestedDuration * 1000).toISOString(),
+            remainingSeconds: requestedDuration,
+            durationSeconds: requestedDuration,
+            showOnMain,
+            showOnStage,
+          };
+        }
+
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          countdown: nextCountdown,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
+      case 'set_announcement': {
+        const raw = payload.announcement;
+        if (!raw) {
+          const nextState: LiveStateSnapshot = {
+            ...current,
+            version: current.version + 1,
+            announcement: null,
+            updatedAt: now,
+            updatedByName: input.actorName,
+          };
+          this.states.set(input.workspaceId, nextState);
+          return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+        }
+        const text = sanitizeString(raw.text, 320);
+        const active = raw.active !== undefined ? Boolean(raw.active) && text.length > 0 : text.length > 0;
+        const style: LiveAnnouncementState['style'] =
+          raw.style === 'ticker' ? 'ticker' : 'banner';
+        const position: LiveAnnouncementState['position'] =
+          raw.position === 'top' ? 'top' : 'bottom';
+
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          announcement: active ? { active: true, text, style, position } : null,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
       case 'set_stage_message': {
         const stageMessage = sanitizeString(payload.stageMessage, 240);
         const nextState: LiveStateSnapshot = {
@@ -411,10 +672,148 @@ export class LiveHub {
         return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
       }
 
+      case 'set_automation': {
+        const raw = payload.automation;
+        if (!raw || typeof raw !== 'object') {
+          return { ok: false, error: 'INVALID_AUTOMATION' };
+        }
+        const prev: LiveAutomationState = current.automation ?? {
+          ...DEFAULT_LIVE_AUTOMATION_STATE,
+        };
+        const nextMode = isAutomationMode(raw.mode) ? raw.mode : prev.mode;
+        const nextProvider = isSttProviderId(raw.provider) ? raw.provider : prev.provider;
+        const nextLang =
+          typeof raw.language === 'string' && raw.language.trim().length > 0
+            ? sanitizeString(raw.language, 16)
+            : prev.language;
+        const nextThreshold =
+          typeof raw.confidenceThreshold === 'number' && Number.isFinite(raw.confidenceThreshold)
+            ? Math.max(0.25, Math.min(0.95, Number(raw.confidenceThreshold.toFixed(2))))
+            : prev.confidenceThreshold;
+        const nextAllowJumps =
+          typeof raw.allowSectionJumps === 'boolean'
+            ? raw.allowSectionJumps
+            : prev.allowSectionJumps;
+
+        const nextAutomation: LiveAutomationState = {
+          ...prev,
+          mode: nextMode,
+          provider: nextProvider,
+          language: nextLang,
+          confidenceThreshold: nextThreshold,
+          allowSectionJumps: nextAllowJumps,
+          ...(nextMode === 'off' ? { autoAdvanced: false } : {}),
+          updatedAt: now,
+        };
+
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          automation: nextAutomation,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
+      case 'ingest_transcript': {
+        const raw = payload.transcript;
+        const rawText =
+          typeof raw === 'string'
+            ? raw
+            : raw && typeof raw === 'object' && typeof raw.text === 'string'
+              ? raw.text
+              : '';
+        const rawProvider =
+          raw && typeof raw === 'object' && isSttProviderId(raw.provider)
+            ? raw.provider
+            : undefined;
+        const text = sanitizeString(rawText, 480);
+        if (!text) {
+          return { ok: false, error: 'EMPTY_TRANSCRIPT' };
+        }
+        const prev: LiveAutomationState = current.automation ?? {
+          ...DEFAULT_LIVE_AUTOMATION_STATE,
+        };
+        if (prev.mode === 'off') {
+          return { ok: false, error: 'AUTOMATION_DISABLED' };
+        }
+
+        const match = matchTranscriptToSlides(text, current.slides, current.slideIndex, {
+          allowSectionJumps: prev.allowSectionJumps,
+        });
+
+        const shouldAutoAdvance =
+          prev.mode === 'auto' &&
+          match.matchedSlideIndex !== null &&
+          match.matchedSlideIndex !== current.slideIndex &&
+          match.confidence >= prev.confidenceThreshold;
+
+        const nextSlideIndex =
+          shouldAutoAdvance && match.matchedSlideIndex !== null
+            ? match.matchedSlideIndex
+            : current.slideIndex;
+
+        const nextAutomation: LiveAutomationState = {
+          ...prev,
+          ...(rawProvider ? { provider: rawProvider } : {}),
+          lastTranscript: text,
+          matchedSlideIndex: match.matchedSlideIndex,
+          matchedSectionLabel: match.matchedSectionLabel,
+          confidence: match.confidence,
+          predictedNextSlideIndex: match.predictedNextSlideIndex,
+          predictedNextSectionLabel: match.predictedNextSectionLabel,
+          autoAdvanced: shouldAutoAdvance,
+          autoAdvanceCount: (prev.autoAdvanceCount ?? 0) + (shouldAutoAdvance ? 1 : 0),
+          updatedAt: now,
+        };
+
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          slideIndex: nextSlideIndex,
+          automation: nextAutomation,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
+      case 'set_subtitles': {
+        const nextShow =
+          typeof payload.showSubtitles === 'boolean'
+            ? payload.showSubtitles
+            : !(current.showSubtitles ?? true);
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          showSubtitles: nextShow,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
       case 'clear_live': {
         const nextState: LiveStateSnapshot = {
           ...createInitialState(input.workspaceId, input.logoTitle || current.logoTitle),
           activeTheme: current.activeTheme,
+          countdown: current.countdown,
+          announcement: current.announcement,
+          automation: current.automation
+            ? {
+                ...current.automation,
+                matchedSlideIndex: null,
+                matchedSectionLabel: null,
+                confidence: 0,
+                predictedNextSlideIndex: null,
+                predictedNextSectionLabel: null,
+                autoAdvanced: false,
+              }
+            : { ...DEFAULT_LIVE_AUTOMATION_STATE },
           version: current.version + 1,
           updatedAt: now,
           updatedByName: input.actorName,
@@ -425,7 +824,7 @@ export class LiveHub {
 
       case 'assign_display_profile': {
         const displayId = sanitizeString(payload.displayId, 64);
-        const profile = payload.profile === 'stage' ? 'stage' : payload.profile === 'main' ? 'main' : null;
+        const profile = isOutputProfile(payload.profile) ? payload.profile : null;
         if (!displayId || !profile) {
           return { ok: false, error: 'INVALID_DISPLAY_PROFILE' };
         }
@@ -446,3 +845,4 @@ export class LiveHub {
     }
   }
 }
+

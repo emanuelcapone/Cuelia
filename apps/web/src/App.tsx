@@ -62,7 +62,10 @@ export function App() {
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }, [dark]);
 
-  const isDisplayRoute = location.pathname.startsWith('/display/');
+  const isDisplayRoute =
+    location.pathname.startsWith('/display/') ||
+    location.pathname === '/lyrics' ||
+    location.pathname.startsWith('/lyrics/');
   const isRemoteRoute =
     location.pathname === '/remote' || location.pathname.startsWith('/remote/');
   const requestedWorkspaceFromQuery = new URLSearchParams(location.search).get('workspace');
@@ -181,7 +184,16 @@ export function App() {
     });
   }, []);
 
-  const profile = location.pathname === '/display/stage' ? 'stage' : 'main';
+  const profile =
+    location.pathname === '/display/stage'
+      ? 'stage'
+      : location.pathname === '/display/obs'
+        ? 'obs'
+        : location.pathname === '/display/lyrics' ||
+            location.pathname === '/lyrics' ||
+            location.pathname.startsWith('/lyrics/')
+          ? 'lyrics'
+          : 'main';
   if (isDisplayRoute) {
     return <DisplayPage initialProfile={profile} t={t} />;
   }

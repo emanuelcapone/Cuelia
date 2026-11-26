@@ -88,7 +88,12 @@ export function DisplayPage({ initialProfile, t }: DisplayPageProps) {
     });
 
     socket.on('display:assigned', (assignment: { profile?: OutputProfile }) => {
-      if (assignment?.profile === 'main' || assignment?.profile === 'stage') {
+      if (
+        assignment?.profile === 'main' ||
+        assignment?.profile === 'stage' ||
+        assignment?.profile === 'obs' ||
+        assignment?.profile === 'lyrics'
+      ) {
         setProfile(assignment.profile);
       }
     });

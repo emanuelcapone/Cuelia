@@ -3,6 +3,8 @@ import { resolve, sep } from 'node:path';
 import type { MediaStorage } from '../../../../../packages/contracts/src/index.js';
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
+export const MAX_VIDEO_BYTES = 24 * 1024 * 1024; // 24 MB
+export const MAX_MEDIA_BYTES = MAX_VIDEO_BYTES;
 
 const SAFE_STORAGE_KEY_RE = /^[a-zA-Z0-9._-]+$/;
 
@@ -11,6 +13,34 @@ export interface InspectedImage {
   extension: 'png' | 'jpg' | 'webp' | 'gif';
   width: number;
   height: number;
+}
+
+export interface InspectedMedia {
+  mimeType:
+    | 'image/png'
+    | 'image/jpeg'
+    | 'image/webp'
+    | 'image/gif'
+    | 'video/mp4'
+    | 'video/webm'
+    | 'application/pdf';
+  extension: 'png' | 'jpg' | 'webp' | 'gif' | 'mp4' | 'webm' | 'pdf';
+  width: number;
+  height: number;
+  isVideo: boolean;
+}
+
+function estimatePdfPageCount(bytes: Uint8Array): number {
+  try {
+    const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
+    const matches = text.match(/\/Type\s*\/Page\b(?!s)/g);
+    if (matches && matches.length > 0) {
+      return Math.max(1, Math.min(200, matches.length));
+    }
+  } catch {
+    // Fallback to 1 page if scanning fails.
+  }
+  return 1;
 }
 
 /**
@@ -87,6 +117,75 @@ export function inspectImageBuffer(bytes: Uint8Array): InspectedImage | null {
     bytes[11] === 0x50
   ) {
     return { mimeType: 'image/webp', extension: 'webp', width: 0, height: 0 };
+  }
+
+  return null;
+}
+
+/**
+ * Inspects raw binary magic bytes to verify genuine raster images (PNG, JPEG, GIF, WebP)
+ * or loopable projection videos (MP4 ISO BMFF `ftyp`, WebM EBML `\x1A\x45\xDF\xA3`).
+ */
+export function inspectMediaBuffer(bytes: Uint8Array): InspectedMedia | null {
+  if (bytes.length < 12 || bytes.length > MAX_MEDIA_BYTES) {
+    return null;
+  }
+
+  const image = inspectImageBuffer(bytes);
+  if (image) {
+    return { ...image, isVideo: false };
+  }
+
+  // MP4 (ISO Base Media File Format): bytes 4..7 == 'ftyp' (0x66 0x74 0x79 0x70)
+  if (
+    bytes.length <= MAX_VIDEO_BYTES &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return {
+      mimeType: 'video/mp4',
+      extension: 'mp4',
+      width: 0,
+      height: 0,
+      isVideo: true,
+    };
+  }
+
+  // WebM / Matroska EBML header: 1A 45 DF A3
+  if (
+    bytes.length <= MAX_VIDEO_BYTES &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return {
+      mimeType: 'video/webm',
+      extension: 'webm',
+      width: 0,
+      height: 0,
+      isVideo: true,
+    };
+  }
+
+  // PDF presentation document: '%PDF-' (0x25 0x50 0x44 0x46 0x2D)
+  if (
+    bytes.length <= MAX_VIDEO_BYTES &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  ) {
+    return {
+      mimeType: 'application/pdf',
+      extension: 'pdf',
+      width: estimatePdfPageCount(bytes),
+      height: 0,
+      isVideo: false,
+    };
   }
 
   return null;

@@ -1,15 +1,26 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   DEFAULT_MAIN_THEME_STYLE,
   DEFAULT_STAGE_THEME_STYLE,
   THEME_BACKGROUND_TYPES,
+  THEME_FADE_DURATIONS_MS,
   THEME_FONT_FAMILIES,
+  THEME_FONT_WEIGHTS,
+  THEME_LETTER_SPACINGS,
+  THEME_PRESETS,
+  THEME_VERTICAL_ALIGNS,
+  isVideoMimeType,
+  type Locale,
   type MediaAsset,
   type PresentationTheme,
   type SlideTextAlign,
   type ThemeBackgroundType,
   type ThemeFontFamily,
+  type ThemeFontWeight,
+  type ThemeLetterSpacing,
   type ThemeOutputStyle,
+  type ThemePresetDefinition,
+  type ThemeVerticalAlign,
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
 import { listMediaAssets } from '../lib/media-api';
@@ -20,6 +31,12 @@ import {
   setDefaultTheme,
   updateTheme,
 } from '../lib/themes-api';
+import {
+  FONT_FAMILY_STACKS,
+  FONT_WEIGHT_VALUES,
+  LETTER_SPACING_VALUES,
+  VERTICAL_ALIGN_CLASSES,
+} from '../renderer/OutputRenderer';
 
 interface ThemesPanelProps {
   t: Messages;
@@ -36,13 +53,6 @@ interface ThemeDraft {
   stageStyle: ThemeOutputStyle;
 }
 
-const FONT_STACKS: Record<ThemeFontFamily, string> = {
-  sans: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
-  serif: 'ui-serif, Georgia, Cambria, serif',
-  display: '"Trebuchet MS", ui-sans-serif, system-ui, sans-serif',
-  mono: 'ui-monospace, SFMono-Regular, monospace',
-};
-
 function createEmptyDraft(): ThemeDraft {
   return {
     id: null,
@@ -51,6 +61,17 @@ function createEmptyDraft(): ThemeDraft {
     name: '',
     mainStyle: { ...DEFAULT_MAIN_THEME_STYLE },
     stageStyle: { ...DEFAULT_STAGE_THEME_STYLE },
+  };
+}
+
+function presetToDraft(preset: ThemePresetDefinition, locale: Locale): ThemeDraft {
+  return {
+    id: null,
+    version: null,
+    isDefault: false,
+    name: preset.name[locale],
+    mainStyle: { ...DEFAULT_MAIN_THEME_STYLE, ...preset.mainStyle },
+    stageStyle: { ...DEFAULT_STAGE_THEME_STYLE, ...preset.stageStyle },
   };
 }
 
@@ -79,13 +100,16 @@ function MiniThemePreview({
   sampleRef: string;
 }) {
   const bgAsset =
-    style.backgroundType === 'image' && style.backgroundImageId
+    (style.backgroundType === 'image' || style.backgroundType === 'video') &&
+    style.backgroundImageId
       ? mediaAssets.find((m) => m.id === style.backgroundImageId)
       : null;
 
   const bgCss =
     style.backgroundType === 'gradient'
-      ? { backgroundImage: `linear-gradient(160deg, ${style.backgroundColor} 0%, ${style.backgroundGradientEnd} 100%)` }
+      ? {
+          backgroundImage: `linear-gradient(160deg, ${style.backgroundColor} 0%, ${style.backgroundGradientEnd} 100%)`,
+        }
       : { backgroundColor: style.backgroundColor };
 
   const alignClass =
@@ -95,6 +119,11 @@ function MiniThemePreview({
         ? 'items-end text-right'
         : 'items-center text-center';
 
+  const verticalClass = VERTICAL_ALIGN_CLASSES[style.verticalAlign ?? 'center'];
+  const fontStack = FONT_FAMILY_STACKS[style.fontFamily] ?? FONT_FAMILY_STACKS.sans;
+  const fontWeight = FONT_WEIGHT_VALUES[style.fontWeight ?? 'semibold'] ?? 600;
+  const letterSpacing = LETTER_SPACING_VALUES[style.letterSpacing ?? 'normal'];
+
   return (
     <div className="space-y-1.5">
       <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{title}</p>
@@ -102,19 +131,31 @@ function MiniThemePreview({
         style={{
           ...bgCss,
           color: style.textColor,
-          fontFamily: FONT_STACKS[style.fontFamily],
+          fontFamily: fontStack,
           padding: `${style.paddingPercent}%`,
         }}
         className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-700"
       >
         {bgAsset && (
           <>
-            <img
-              src={bgAsset.url}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-            />
+            {style.backgroundType === 'video' || isVideoMimeType(bgAsset.mimeType) ? (
+              <video
+                key={bgAsset.url}
+                src={bgAsset.url}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              />
+            ) : (
+              <img
+                src={bgAsset.url}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              />
+            )}
             <div
               className="pointer-events-none absolute inset-0 bg-black"
               style={{ opacity: style.overlayOpacity }}
@@ -127,14 +168,17 @@ function MiniThemePreview({
         >
           {style.showSectionLabel ? 'Strofa 1' : ''}
         </div>
-        <div className={`relative z-10 flex flex-1 flex-col justify-center ${alignClass}`}>
+        <div className={`relative z-10 flex flex-1 flex-col ${verticalClass} ${alignClass}`}>
           <p
             style={{
               fontSize: `${Math.max(0.75, 1.05 * style.fontSizeScale)}rem`,
               lineHeight: style.lineHeight,
+              fontWeight,
+              fontStyle: style.fontItalic ? 'italic' : 'normal',
+              letterSpacing,
               textShadow: style.textShadow ? '0 2px 10px rgba(0,0,0,0.75)' : 'none',
             }}
-            className="whitespace-pre-line font-semibold"
+            className="whitespace-pre-line"
           >
             {sampleText}
           </p>
@@ -164,6 +208,15 @@ function OutputStyleEditor({
   t: Messages;
   onChange: (patch: Partial<ThemeOutputStyle>) => void;
 }) {
+  const imageAssets = useMemo(
+    () => mediaAssets.filter((asset) => !isVideoMimeType(asset.mimeType)),
+    [mediaAssets],
+  );
+  const videoAssets = useMemo(
+    () => mediaAssets.filter((asset) => isVideoMimeType(asset.mimeType)),
+    [mediaAssets],
+  );
+
   return (
     <fieldset
       disabled={disabled}
@@ -181,7 +234,10 @@ function OutputStyleEditor({
           <select
             id={`${prefix}-bg-type`}
             value={style.backgroundType}
-            onChange={(e) => onChange({ backgroundType: e.target.value as ThemeBackgroundType })}
+            onChange={(e) => {
+              const nextType = e.target.value as ThemeBackgroundType;
+              onChange({ backgroundType: nextType });
+            }}
             className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
           >
             {THEME_BACKGROUND_TYPES.map((bgType) => (
@@ -205,6 +261,42 @@ function OutputStyleEditor({
             {THEME_FONT_FAMILIES.map((ff) => (
               <option key={ff} value={ff}>
                 {t.themeFontFamilies[ff]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label htmlFor={`${prefix}-font-weight`} className="block text-xs font-medium">
+            {t.themeFontWeightLabel}
+          </label>
+          <select
+            id={`${prefix}-font-weight`}
+            value={style.fontWeight ?? 'semibold'}
+            onChange={(e) => onChange({ fontWeight: e.target.value as ThemeFontWeight })}
+            className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+          >
+            {THEME_FONT_WEIGHTS.map((fw) => (
+              <option key={fw} value={fw}>
+                {t.themeFontWeights[fw]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label htmlFor={`${prefix}-letter-spacing`} className="block text-xs font-medium">
+            {t.themeLetterSpacingLabel}
+          </label>
+          <select
+            id={`${prefix}-letter-spacing`}
+            value={style.letterSpacing ?? 'normal'}
+            onChange={(e) => onChange({ letterSpacing: e.target.value as ThemeLetterSpacing })}
+            className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+          >
+            {THEME_LETTER_SPACINGS.map((ls) => (
+              <option key={ls} value={ls}>
+                {t.themeLetterSpacings[ls]}
               </option>
             ))}
           </select>
@@ -261,7 +353,7 @@ function OutputStyleEditor({
                 className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
               >
                 <option value="">{t.themeBgImageNone}</option>
-                {mediaAssets.map((asset) => (
+                {imageAssets.map((asset) => (
                   <option key={asset.id} value={asset.id}>
                     {asset.title} ({asset.fileName})
                   </option>
@@ -274,6 +366,44 @@ function OutputStyleEditor({
               </label>
               <input
                 id={`${prefix}-overlay`}
+                type="range"
+                min={0}
+                max={0.85}
+                step={0.05}
+                value={style.overlayOpacity}
+                onChange={(e) => onChange({ overlayOpacity: Number(e.target.value) })}
+                className="w-full"
+              />
+            </div>
+          </>
+        )}
+
+        {style.backgroundType === 'video' && (
+          <>
+            <div className="space-y-1 sm:col-span-2">
+              <label htmlFor={`${prefix}-bg-video`} className="block text-xs font-medium">
+                {t.themeBgVideoLabel}
+              </label>
+              <select
+                id={`${prefix}-bg-video`}
+                value={style.backgroundImageId ?? ''}
+                onChange={(e) => onChange({ backgroundImageId: e.target.value || null })}
+                className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+              >
+                <option value="">{t.themeBgVideoNone}</option>
+                {videoAssets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.title} ({asset.fileName})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <label htmlFor={`${prefix}-overlay-video`} className="block text-xs font-medium">
+                {t.themeOverlayOpacityLabel}: {Math.round(style.overlayOpacity * 100)}%
+              </label>
+              <input
+                id={`${prefix}-overlay-video`}
                 type="range"
                 min={0}
                 max={0.85}
@@ -337,6 +467,42 @@ function OutputStyleEditor({
         </div>
 
         <div className="space-y-1">
+          <label htmlFor={`${prefix}-valign`} className="block text-xs font-medium">
+            {t.themeVerticalAlignLabel}
+          </label>
+          <select
+            id={`${prefix}-valign`}
+            value={style.verticalAlign ?? 'center'}
+            onChange={(e) => onChange({ verticalAlign: e.target.value as ThemeVerticalAlign })}
+            className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+          >
+            {THEME_VERTICAL_ALIGNS.map((va) => (
+              <option key={va} value={va}>
+                {t.themeVerticalAligns[va]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1 sm:col-span-2">
+          <label htmlFor={`${prefix}-fade`} className="block text-xs font-medium">
+            {t.themeFadeDurationLabel}
+          </label>
+          <select
+            id={`${prefix}-fade`}
+            value={style.fadeDurationMs ?? 600}
+            onChange={(e) => onChange({ fadeDurationMs: Number(e.target.value) })}
+            className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+          >
+            {THEME_FADE_DURATIONS_MS.map((ms) => (
+              <option key={ms} value={ms}>
+                {t.themeFadeDurations[ms] ?? `${ms} ms`}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
           <label htmlFor={`${prefix}-scale`} className="block text-xs font-medium tabular-nums">
             {t.themeFontScaleLabel}: {Math.round(style.fontSizeScale * 100)}%
           </label>
@@ -389,6 +555,14 @@ function OutputStyleEditor({
         <label className="flex items-center gap-1.5">
           <input
             type="checkbox"
+            checked={Boolean(style.fontItalic)}
+            onChange={(e) => onChange({ fontItalic: e.target.checked })}
+          />
+          {t.themeFontItalicLabel}
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
             checked={style.textShadow}
             onChange={(e) => onChange({ textShadow: e.target.checked })}
           />
@@ -423,6 +597,8 @@ export function ThemesPanel({ t, workspaceId, canWrite }: ThemesPanelProps) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
+  const locale: Locale = t.language === 'Language' ? 'en' : 'it';
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -451,6 +627,28 @@ export function ThemesPanel({ t, workspaceId, canWrite }: ThemesPanelProps) {
     setFeedback(null);
     void loadData();
   }, [loadData]);
+
+  async function handleQuickCreateFromPreset(preset: ThemePresetDefinition) {
+    if (!canWrite) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const saved = await createTheme(workspaceId, {
+        name: preset.name[locale],
+        isDefault: themes.length === 0,
+        mainStyle: { ...DEFAULT_MAIN_THEME_STYLE, ...preset.mainStyle },
+        stageStyle: { ...DEFAULT_STAGE_THEME_STYLE, ...preset.stageStyle },
+      });
+      setDraft(themeToDraft(saved));
+      setFeedback({ kind: 'ok', text: t.themeSavedFeedback });
+      const refreshed = await listThemes(workspaceId);
+      setThemes(refreshed);
+    } catch {
+      setFeedback({ kind: 'error', text: t.genericError });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -529,6 +727,68 @@ export function ThemesPanel({ t, workspaceId, canWrite }: ThemesPanelProps) {
         >
           {feedback.text}
         </p>
+      )}
+
+      {/* Ready-made Theme Presets gallery */}
+      {canWrite && (
+        <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div>
+            <h3 className="text-sm font-semibold">{t.themePresetsHeading}</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t.themePresetsDescription}
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {THEME_PRESETS.map((preset) => {
+              const previewBg =
+                preset.mainStyle.backgroundType === 'gradient'
+                  ? `linear-gradient(135deg, ${preset.mainStyle.backgroundColor}, ${preset.mainStyle.backgroundGradientEnd})`
+                  : preset.mainStyle.backgroundColor;
+              return (
+                <div
+                  key={preset.id}
+                  className="flex flex-col justify-between rounded-md border border-slate-200 p-3 dark:border-slate-800"
+                >
+                  <div className="space-y-2">
+                    <div
+                      style={{
+                        background: previewBg,
+                        color: preset.mainStyle.textColor,
+                        fontFamily: FONT_FAMILY_STACKS[preset.mainStyle.fontFamily],
+                      }}
+                      className="flex h-14 items-center justify-center rounded border border-slate-700/60 px-2 text-center text-xs font-semibold"
+                    >
+                      <span className="truncate">{preset.name[locale]}</span>
+                    </div>
+                    <p className="line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      {preset.description[locale]}
+                    </p>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(presetToDraft(preset, locale));
+                        setFeedback(null);
+                      }}
+                      className="flex-1 rounded border border-slate-300 px-2 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      {t.themePresetApplyButton}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleQuickCreateFromPreset(preset)}
+                      className="flex-1 rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                    >
+                      {t.themePresetSaveButton}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
@@ -707,3 +967,4 @@ export function ThemesPanel({ t, workspaceId, canWrite }: ThemesPanelProps) {
     </div>
   );
 }
+

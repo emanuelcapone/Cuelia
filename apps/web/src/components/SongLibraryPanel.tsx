@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   SONG_SECTION_TYPES,
+  translateWorshipText,
   type Song,
   type SongImportFormat,
   type SongSection,
@@ -965,6 +966,55 @@ export function SongLibraryPanel({
                       onChange={(e) => handleSectionChange(index, { lyrics: e.target.value })}
                       className="w-full rounded-md border border-slate-300 bg-transparent p-3 text-sm leading-relaxed disabled:opacity-75 dark:border-slate-700"
                     />
+
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor={`song-sec-trans-${section.id}`}
+                          className="text-xs font-medium text-slate-600 dark:text-slate-400"
+                        >
+                          {t.songSectionTranslationLabel}
+                        </label>
+                        {canWrite && section.lyrics.trim().length > 0 && (
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSectionChange(index, {
+                                  translationLyrics: translateWorshipText(section.lyrics, 'en'),
+                                })
+                              }
+                              className="rounded border border-sky-400/50 bg-sky-500/10 px-2 py-0.5 font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                            >
+                              {t.songSectionAutoTranslateEn}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSectionChange(index, {
+                                  translationLyrics: translateWorshipText(section.lyrics, 'it'),
+                                })
+                              }
+                              className="rounded border border-sky-400/50 bg-sky-500/10 px-2 py-0.5 font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                            >
+                              {t.songSectionAutoTranslateIt}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <textarea
+                        id={`song-sec-trans-${section.id}`}
+                        aria-label={`${t.songSectionTranslationLabel} ${section.label}`}
+                        disabled={!canWrite}
+                        rows={2}
+                        placeholder={t.songSectionTranslationPlaceholder}
+                        value={section.translationLyrics ?? ''}
+                        onChange={(e) =>
+                          handleSectionChange(index, { translationLyrics: e.target.value })
+                        }
+                        className="w-full rounded-md border border-slate-300/80 bg-slate-50/40 p-2.5 text-xs italic leading-relaxed disabled:opacity-75 dark:border-slate-800 dark:bg-slate-950/40"
+                      />
+                    </div>
                   </div>
                 ))}
               </div>

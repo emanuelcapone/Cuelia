@@ -9,6 +9,7 @@ interface SlidePreviewStageProps {
   onSelectIndex: (index: number) => void;
   title?: string;
   subtitle?: string;
+  backgroundVideoUrl?: string | null;
 }
 
 const FONT_SIZE_CLASSES: Record<SlideLayoutConfig['fontSize'], string> = {
@@ -38,6 +39,7 @@ export function SlidePreviewStage({
   onSelectIndex,
   title,
   subtitle,
+  backgroundVideoUrl,
 }: SlidePreviewStageProps) {
   const safeIndex =
     slides.length > 0 ? Math.min(Math.max(0, activeIndex), slides.length - 1) : 0;
@@ -83,6 +85,23 @@ export function SlidePreviewStage({
         aria-label={t.slidePreviewHeading}
         className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-lg border border-slate-800 bg-slate-950 p-5 text-white sm:p-8"
       >
+        {backgroundVideoUrl &&
+          !activeSlide?.imageUrl &&
+          !activeSlide?.videoUrl &&
+          !activeSlide?.pdfUrl && (
+            <>
+              <video
+                key={backgroundVideoUrl}
+                src={backgroundVideoUrl}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-slate-950/45" />
+            </>
+          )}
         {activeSlide?.imageUrl ? (
           <>
             <img
@@ -102,34 +121,82 @@ export function SlidePreviewStage({
               </div>
             )}
           </>
+        ) : activeSlide?.videoUrl ? (
+          <>
+            <video
+              key={activeSlide.videoUrl}
+              src={activeSlide.videoUrl}
+              controls
+              muted
+              playsInline
+              className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[activeSlide.imageFit ?? 'contain']}`}
+            />
+            {layout.showSectionLabel && (activeSlide.sectionLabel || title) && (
+              <div className="pointer-events-none relative z-10 flex items-center justify-between text-xs text-white drop-shadow">
+                <span className="rounded bg-black/55 px-2 py-0.5">
+                  {activeSlide.sectionLabel ?? title}
+                </span>
+                <span className="rounded bg-black/55 px-2 py-0.5 tabular-nums">
+                  {safeIndex + 1}/{slides.length}
+                </span>
+              </div>
+            )}
+          </>
+        ) : activeSlide?.pdfUrl ? (
+          <>
+            <iframe
+              key={`${activeSlide.pdfUrl}#page=${activeSlide.pdfPage ?? 1}`}
+              src={`${activeSlide.pdfUrl}#page=${activeSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
+              title={activeSlide.text || title || 'PDF'}
+              className="absolute inset-0 h-full w-full border-0 bg-white"
+            />
+            <div className="pointer-events-none relative z-10 flex items-center justify-between text-xs text-white drop-shadow">
+              <span className="rounded bg-black/65 px-2 py-0.5">
+                {activeSlide.sectionLabel ?? title}
+              </span>
+              <span className="rounded bg-black/65 px-2 py-0.5 tabular-nums">
+                {safeIndex + 1}/{slides.length}
+              </span>
+            </div>
+          </>
         ) : (
           <>
-            <div className="flex min-h-[1.25rem] items-center justify-between gap-2 text-xs text-slate-400">
+            <div className="relative z-10 flex min-h-[1.25rem] items-center justify-between gap-2 text-xs text-slate-300">
               <span>
                 {layout.showSectionLabel ? (activeSlide?.sectionLabel ?? title ?? '') : ''}
               </span>
               {activeSlide && (
-                <span className="tabular-nums text-slate-500">
+                <span className="tabular-nums text-slate-400">
                   {safeIndex + 1}/{slides.length}
                 </span>
               )}
             </div>
 
             <div
-              className={`flex flex-1 flex-col justify-center overflow-hidden ${TEXT_ALIGN_CLASSES[layout.textAlign]}`}
+              className={`relative z-10 flex flex-1 flex-col justify-center overflow-hidden ${TEXT_ALIGN_CLASSES[layout.textAlign]}`}
             >
               {activeSlide ? (
-                <p
-                  className={`max-w-full whitespace-pre-line font-semibold leading-snug tracking-tight text-white ${FONT_SIZE_CLASSES[layout.fontSize]}`}
-                >
-                  {activeSlide.text}
-                </p>
+                <div className="max-w-full space-y-2">
+                  <p
+                    className={`max-w-full whitespace-pre-line font-semibold leading-snug tracking-tight text-white drop-shadow ${FONT_SIZE_CLASSES[layout.fontSize]}`}
+                  >
+                    {activeSlide.text}
+                  </p>
+                  {activeSlide.secondaryText && (
+                    <p
+                      data-testid="preview-secondary-subtitle"
+                      className="max-w-full whitespace-pre-line text-xs italic leading-snug text-sky-300/95 drop-shadow sm:text-sm"
+                    >
+                      {activeSlide.secondaryText}
+                    </p>
+                  )}
+                </div>
               ) : (
                 <p className="text-sm text-slate-400">{t.slideNoSlides}</p>
               )}
             </div>
 
-            <div className="min-h-[1.25rem] truncate text-right text-xs text-slate-400">
+            <div className="relative z-10 min-h-[1.25rem] truncate text-right text-xs text-slate-300">
               {subtitle?.trim() ? subtitle : ''}
             </div>
           </>
@@ -162,6 +229,15 @@ export function SlidePreviewStage({
                       src={slide.imageUrl}
                       alt={slide.text || title || ''}
                       referrerPolicy="no-referrer"
+                      className={`h-full w-full ${IMAGE_FIT_CLASSES[slide.imageFit ?? 'contain']}`}
+                    />
+                  </div>
+                ) : slide.videoUrl ? (
+                  <div className="mt-1.5 aspect-video w-full overflow-hidden rounded bg-slate-950">
+                    <video
+                      src={slide.videoUrl}
+                      muted
+                      playsInline
                       className={`h-full w-full ${IMAGE_FIT_CLASSES[slide.imageFit ?? 'contain']}`}
                     />
                   </div>

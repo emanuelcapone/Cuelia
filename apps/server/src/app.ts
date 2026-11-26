@@ -24,6 +24,7 @@ import {
 } from './modules/live/live-state-repository.js';
 import { attachLiveSocketHandlers, registerLivePlugin } from './modules/live/live-plugin.js';
 import { registerBackupPlugin } from './modules/backup/backup-plugin.js';
+import { registerAutomationPlugin } from './modules/automation/automation-plugin.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
@@ -52,7 +53,7 @@ export async function buildApp({
   liveStateRepo: providedLiveStateRepo,
 }: BuildAppOptions = {}) {
   const app = Fastify({
-    bodyLimit: 12 * 1024 * 1024,
+    bodyLimit: 36 * 1024 * 1024,
     logger: logger
       ? {
           level: process.env.LOG_LEVEL ?? 'info',
@@ -129,6 +130,8 @@ export async function buildApp({
     deploymentId: process.env.CUELIA_DEPLOYMENT ?? 'local',
   }));
 
+  let ioInstance: Server | null = null;
+
   await registerAuthPlugin(app, authService);
   await registerSongsPlugin(app, authService, songRepo);
   await registerSchedulesPlugin(app, authService, scheduleRepo);
@@ -136,12 +139,14 @@ export async function buildApp({
   await registerThemesPlugin(app, authService, themeRepo, mediaRepo);
   await registerBiblePlugin(app, authService, bibleRepo);
   await registerLivePlugin(app, authService, liveHub);
+  await registerAutomationPlugin(app, authService, liveHub, liveStateRepo, () => ioInstance);
   await registerBackupPlugin(app, authService, { songRepo, scheduleRepo, themeRepo });
 
   const io = new Server(app.server, {
     transports: ['websocket'],
     serveClient: false,
   });
+  ioInstance = io;
 
   attachLiveSocketHandlers(io, authService, liveHub, themeRepo, liveStateRepo);
 

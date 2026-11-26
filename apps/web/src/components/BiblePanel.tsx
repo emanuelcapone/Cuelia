@@ -42,6 +42,7 @@ export function BiblePanel({
 }: BiblePanelProps) {
   const [translations, setTranslations] = useState<BibleTranslationSummary[]>([]);
   const [selectedTranslationId, setSelectedTranslationId] = useState('');
+  const [secondaryTranslationId, setSecondaryTranslationId] = useState('');
   const [books, setBooks] = useState<BibleBookSummary[]>([]);
   const [selectedBookId, setSelectedBookId] = useState('');
   const [selectedChapter, setSelectedChapter] = useState(1);
@@ -54,6 +55,7 @@ export function BiblePanel({
   const [searchInput, setSearchInput] = useState('');
   const [searchResults, setSearchResults] = useState<BibleVerse[] | null>(null);
   const [passage, setPassage] = useState<BiblePassageResult | null>(null);
+  const [secondaryPassage, setSecondaryPassage] = useState<BiblePassageResult | null>(null);
   const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
 
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -90,6 +92,7 @@ export function BiblePanel({
 
   useEffect(() => {
     setPassage(null);
+    setSecondaryPassage(null);
     setSearchResults(null);
     setFeedback(null);
     void loadTranslationsAndSchedules();
@@ -133,6 +136,39 @@ export function BiblePanel({
     };
   }, [selectedTranslationId, workspaceId]);
 
+  // Automatically load parallel passage when a secondary bilingual translation is selected
+  useEffect(() => {
+    if (
+      !secondaryTranslationId ||
+      secondaryTranslationId === selectedTranslationId ||
+      !passage
+    ) {
+      setSecondaryPassage(null);
+      return;
+    }
+    let active = true;
+    const currentPassage = passage;
+    async function loadSecondary() {
+      try {
+        const loaded = await fetchBiblePassage({
+          translationId: secondaryTranslationId,
+          workspaceId,
+          book: currentPassage.bookId,
+          chapter: currentPassage.chapter,
+          from: currentPassage.startVerse,
+          to: currentPassage.endVerse,
+        });
+        if (active) setSecondaryPassage(loaded);
+      } catch {
+        if (active) setSecondaryPassage(null);
+      }
+    }
+    void loadSecondary();
+    return () => {
+      active = false;
+    };
+  }, [secondaryTranslationId, selectedTranslationId, passage, workspaceId]);
+
   const currentBook = useMemo(
     () => books.find((b) => b.id === selectedBookId) ?? null,
     [books, selectedBookId],
@@ -145,8 +181,12 @@ export function BiblePanel({
 
   const previewItem = useMemo(() => {
     if (!passage) return null;
-    return biblePassageToScheduleItem(passage, { versesPerSlide, showVerseNumbers });
-  }, [passage, versesPerSlide, showVerseNumbers]);
+    return biblePassageToScheduleItem(passage, {
+      versesPerSlide,
+      showVerseNumbers,
+      secondaryPassage,
+    });
+  }, [passage, versesPerSlide, showVerseNumbers, secondaryPassage]);
 
   const previewSlides = useMemo(
     () => (previewItem ? generateScheduleItemSlides(previewItem) : []),
@@ -341,6 +381,23 @@ export function BiblePanel({
                 </option>
               ))}
             </select>
+            {translations.length > 1 && (
+              <select
+                aria-label={t.bibleSecondaryTranslationLabel}
+                value={secondaryTranslationId}
+                onChange={(e) => setSecondaryTranslationId(e.target.value)}
+                className="rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+              >
+                <option value="">{t.bibleSecondaryTranslationNone}</option>
+                {translations
+                  .filter((tr) => tr.id !== selectedTranslationId)
+                  .map((tr) => (
+                    <option key={tr.id} value={tr.id}>
+                      + {tr.code} — {tr.name}
+                    </option>
+                  ))}
+              </select>
+            )}
             {canWrite && currentTranslation && !currentTranslation.isBuiltIn && (
               <button
                 type="button"
@@ -709,17 +766,24 @@ export function BiblePanel({
                 </span>
               )}
             </div>
-            <div className="flex flex-1 items-center justify-center text-center">
+            <div className="flex flex-1 flex-col items-center justify-center space-y-2 text-center">
               {activeSlide ? (
-                <p className="whitespace-pre-line text-lg font-medium leading-relaxed sm:text-xl">
-                  {activeSlide.text}
-                </p>
+                <>
+                  <p className="whitespace-pre-line text-lg font-medium leading-relaxed sm:text-xl">
+                    {activeSlide.text}
+                  </p>
+                  {activeSlide.secondaryText && (
+                    <p className="whitespace-pre-line text-sm italic leading-relaxed text-sky-300/95">
+                      {activeSlide.secondaryText}
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="text-xs text-slate-400">{t.slideNoSlides}</p>
               )}
             </div>
             <div className="text-right text-xs text-slate-400">
-              {passage ? `${passage.reference} (${passage.translationCode})` : ''}
+              {previewItem?.subtitle ?? (passage ? `${passage.reference} (${passage.translationCode})` : '')}
             </div>
           </div>
 

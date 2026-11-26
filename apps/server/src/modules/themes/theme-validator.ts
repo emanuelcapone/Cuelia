@@ -3,6 +3,9 @@ import {
   DEFAULT_STAGE_THEME_STYLE,
   isThemeBackgroundType,
   isThemeFontFamily,
+  isThemeFontWeight,
+  isThemeLetterSpacing,
+  isThemeVerticalAlign,
   type SlideTextAlign,
   type ThemeOutputStyle,
 } from '../../../../../packages/contracts/src/index.js';
@@ -57,15 +60,25 @@ export function validateThemeOutputStyle(
       ? cleanText(obj.backgroundImageId, 64).replace(/[^a-zA-Z0-9_-]/g, '')
       : '';
   const backgroundImageId =
-    backgroundType === 'image' && rawImageId.length > 0 ? rawImageId : null;
+    (backgroundType === 'image' || backgroundType === 'video') && rawImageId.length > 0
+      ? rawImageId
+      : null;
 
   const textAlign =
     typeof obj.textAlign === 'string' && VALID_ALIGN.has(obj.textAlign as SlideTextAlign)
       ? (obj.textAlign as SlideTextAlign)
       : fallback.textAlign;
 
+  const rawFade =
+    typeof obj.fadeDurationMs === 'number' && Number.isFinite(obj.fadeDurationMs)
+      ? Math.round(clampNumber(obj.fadeDurationMs, 0, 2000, fallback.fadeDurationMs ?? 600))
+      : (fallback.fadeDurationMs ?? 600);
+
   return {
-    backgroundType: backgroundType === 'image' && !backgroundImageId ? 'solid' : backgroundType,
+    backgroundType:
+      (backgroundType === 'image' || backgroundType === 'video') && !backgroundImageId
+        ? 'solid'
+        : backgroundType,
     backgroundColor: cleanColor(obj.backgroundColor, fallback.backgroundColor),
     backgroundGradientEnd: cleanColor(obj.backgroundGradientEnd, fallback.backgroundGradientEnd),
     backgroundImageId,
@@ -83,6 +96,18 @@ export function validateThemeOutputStyle(
       typeof obj.showSectionLabel === 'boolean' ? obj.showSectionLabel : fallback.showSectionLabel,
     showReference:
       typeof obj.showReference === 'boolean' ? obj.showReference : fallback.showReference,
+    fontWeight: isThemeFontWeight(obj.fontWeight)
+      ? obj.fontWeight
+      : (fallback.fontWeight ?? 'semibold'),
+    fontItalic:
+      typeof obj.fontItalic === 'boolean' ? obj.fontItalic : (fallback.fontItalic ?? false),
+    letterSpacing: isThemeLetterSpacing(obj.letterSpacing)
+      ? obj.letterSpacing
+      : (fallback.letterSpacing ?? 'normal'),
+    verticalAlign: isThemeVerticalAlign(obj.verticalAlign)
+      ? obj.verticalAlign
+      : (fallback.verticalAlign ?? 'center'),
+    fadeDurationMs: rawFade,
   };
 }
 

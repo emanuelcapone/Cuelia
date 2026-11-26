@@ -3,7 +3,10 @@ import {
   DEFAULT_SLIDE_LAYOUT,
   IMAGE_FIT_MODES,
   generateScheduleItemSlides,
+  isPdfMimeType,
+  isVideoMimeType,
   mediaAssetToScheduleItem,
+  translateWorshipText,
   type ImageFitMode,
   type MediaAsset,
   type PresentationTheme,
@@ -209,6 +212,11 @@ export function SchedulesPanel({ t, workspaceId, workspaceName, canWrite }: Sche
         song.tags.some((tag) => tag.toLowerCase().includes(q)),
     );
   }, [songs, songPickerQuery]);
+
+  const videoAssets = useMemo(
+    () => mediaAssets.filter((a) => isVideoMimeType(a.mimeType)),
+    [mediaAssets],
+  );
 
   function selectSchedule(schedule: Schedule) {
     setSelectedScheduleId(schedule.id);
@@ -715,24 +723,48 @@ export function SchedulesPanel({ t, workspaceId, workspaceName, canWrite }: Sche
                     </p>
                   ) : (
                     <div className="grid max-h-56 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
-                      {mediaAssets.map((asset) => (
-                        <button
-                          key={asset.id}
-                          type="button"
-                          onClick={() => handleAddImage(asset)}
-                          className="overflow-hidden rounded-md border border-slate-200 bg-white text-left hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900"
-                        >
-                          <div className="aspect-video w-full bg-slate-950">
-                            <img
-                              src={asset.url}
-                              alt={asset.title}
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-contain"
-                            />
-                          </div>
-                          <p className="truncate px-2 py-1.5 text-xs font-medium">{asset.title}</p>
-                        </button>
-                      ))}
+                      {mediaAssets.map((asset) => {
+                        const isVid = isVideoMimeType(asset.mimeType);
+                        const isPdf = isPdfMimeType(asset.mimeType);
+                        return (
+                          <button
+                            key={asset.id}
+                            type="button"
+                            onClick={() => handleAddImage(asset)}
+                            className="overflow-hidden rounded-md border border-slate-200 bg-white text-left hover:border-sky-500 dark:border-slate-800 dark:bg-slate-900"
+                          >
+                            <div className="aspect-video w-full bg-slate-950">
+                              {isVid ? (
+                                <video
+                                  src={asset.url}
+                                  muted
+                                  playsInline
+                                  className="h-full w-full object-contain"
+                                />
+                              ) : isPdf ? (
+                                <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center text-white">
+                                  <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 uppercase">
+                                    {t.mediaPdfBadge}
+                                  </span>
+                                  <span className="mt-1 text-[10px] text-slate-400 tabular-nums">
+                                    {Math.max(1, asset.width || 1)} {t.mediaPagesCountLabel}
+                                  </span>
+                                </div>
+                              ) : (
+                                <img
+                                  src={asset.url}
+                                  alt={asset.title}
+                                  referrerPolicy="no-referrer"
+                                  className="h-full w-full object-contain"
+                                />
+                              )}
+                            </div>
+                            <p className="truncate px-2 py-1.5 text-xs font-medium">
+                              {asset.title}
+                            </p>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -832,12 +864,13 @@ export function SchedulesPanel({ t, workspaceId, workspaceName, canWrite }: Sche
                   onSelectIndex={setActiveSlideIndex}
                   title={selectedItem.title}
                   subtitle={selectedItem.subtitle}
+                  backgroundVideoUrl={selectedItem.backgroundVideoUrl}
                 />
 
                 {/* RF-02 Layout & pagination rules */}
                 <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                   <h4 className="text-sm font-semibold">{t.slideLayoutHeading}</h4>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     <div className="space-y-1">
                       <label htmlFor="slide-max-lines" className="block text-xs font-medium">
                         {t.slideMaxLinesLabel}
@@ -925,6 +958,43 @@ export function SchedulesPanel({ t, workspaceId, workspaceName, canWrite }: Sche
                         ))}
                       </select>
                     </div>
+
+                    {selectedItem.kind !== 'image' &&
+                      selectedItem.kind !== 'video' &&
+                      selectedItem.kind !== 'presentation' && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="schedule-item-bg-video"
+                          className="block text-xs font-medium"
+                        >
+                          {t.scheduleItemBgVideoLabel}
+                        </label>
+                        <select
+                          id="schedule-item-bg-video"
+                          disabled={!canWrite}
+                          value={selectedItem.backgroundVideoId ?? ''}
+                          onChange={(e) => {
+                            const nextId = e.target.value || null;
+                            const asset = nextId
+                              ? videoAssets.find((a) => a.id === nextId)
+                              : undefined;
+                            updateSelectedItem((item) => ({
+                              ...item,
+                              backgroundVideoId: nextId,
+                              backgroundVideoUrl: asset?.url ?? null,
+                            }));
+                          }}
+                          className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-sm dark:border-slate-700"
+                        >
+                          <option value="">{t.scheduleItemBgVideoNone}</option>
+                          {videoAssets.map((vid) => (
+                            <option key={vid.id} value={vid.id}>
+                              {vid.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap gap-5 text-xs">
@@ -1182,11 +1252,108 @@ export function SchedulesPanel({ t, workspaceId, workspaceName, canWrite }: Sche
                             }}
                             className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 font-mono text-sm dark:border-slate-700"
                           />
+                          <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800/70">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                {t.songSectionTranslationLabel}
+                              </span>
+                              {canWrite && (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={!section.lyrics.trim()}
+                                    onClick={() =>
+                                      updateSelectedItem((item) =>
+                                        item.songSnapshot
+                                          ? {
+                                              ...item,
+                                              songSnapshot: {
+                                                ...item.songSnapshot,
+                                                sections: item.songSnapshot.sections.map((s) =>
+                                                  s.id === section.id
+                                                    ? {
+                                                        ...s,
+                                                        translationLyrics: translateWorshipText(
+                                                          s.lyrics,
+                                                          'en',
+                                                        ),
+                                                      }
+                                                    : s,
+                                                ),
+                                              },
+                                            }
+                                          : item,
+                                      )
+                                    }
+                                    className="rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                                  >
+                                    {t.songSectionAutoTranslateEn}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!section.lyrics.trim()}
+                                    onClick={() =>
+                                      updateSelectedItem((item) =>
+                                        item.songSnapshot
+                                          ? {
+                                              ...item,
+                                              songSnapshot: {
+                                                ...item.songSnapshot,
+                                                sections: item.songSnapshot.sections.map((s) =>
+                                                  s.id === section.id
+                                                    ? {
+                                                        ...s,
+                                                        translationLyrics: translateWorshipText(
+                                                          s.lyrics,
+                                                          'it',
+                                                        ),
+                                                      }
+                                                    : s,
+                                                ),
+                                              },
+                                            }
+                                          : item,
+                                      )
+                                    }
+                                    className="rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                                  >
+                                    {t.songSectionAutoTranslateIt}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            <textarea
+                              aria-label={`${section.label} ${t.songSectionTranslationLabel}`}
+                              rows={2}
+                              disabled={!canWrite}
+                              placeholder={t.songSectionTranslationPlaceholder}
+                              value={section.translationLyrics ?? ''}
+                              onChange={(e) => {
+                                const nextTrans = e.target.value;
+                                updateSelectedItem((item) =>
+                                  item.songSnapshot
+                                    ? {
+                                        ...item,
+                                        songSnapshot: {
+                                          ...item.songSnapshot,
+                                          sections: item.songSnapshot.sections.map((s) =>
+                                            s.id === section.id
+                                              ? { ...s, translationLyrics: nextTrans }
+                                              : s,
+                                          ),
+                                        },
+                                      }
+                                    : item,
+                                );
+                              }}
+                              className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-1.5 font-mono text-xs italic dark:border-slate-700"
+                            />
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
-                ) : selectedItem.kind === 'image' ? (
+                ) : selectedItem.kind === 'image' || selectedItem.kind === 'video' ? (
                   <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
@@ -1230,6 +1397,55 @@ export function SchedulesPanel({ t, workspaceId, workspaceName, canWrite }: Sche
                             </option>
                           ))}
                         </select>
+                      </div>
+                    </div>
+                  </div>
+                ) : selectedItem.kind === 'presentation' ? (
+                  <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label htmlFor="schedule-item-title" className="block text-xs font-medium">
+                          {t.customSlideTitleLabel}
+                        </label>
+                        <input
+                          id="schedule-item-title"
+                          type="text"
+                          disabled={!canWrite}
+                          value={selectedItem.title}
+                          onChange={(e) =>
+                            updateSelectedItem((item) => ({ ...item, title: e.target.value }))
+                          }
+                          className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="schedule-item-page-count"
+                          className="block text-xs font-medium"
+                        >
+                          {t.schedulePresentationPagesLabel}
+                        </label>
+                        <input
+                          id="schedule-item-page-count"
+                          type="number"
+                          min={1}
+                          max={200}
+                          disabled={!canWrite}
+                          value={selectedItem.pageCount ?? 1}
+                          onChange={(e) => {
+                            const nextCount = Math.min(
+                              200,
+                              Math.max(1, Number(e.target.value) || 1),
+                            );
+                            updateSelectedItem((item) => ({
+                              ...item,
+                              pageCount: nextCount,
+                            }));
+                            setActiveSlideIndex((prev) => Math.min(prev, nextCount - 1));
+                          }}
+                          className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-1.5 text-sm tabular-nums dark:border-slate-700"
+                        />
                       </div>
                     </div>
                   </div>
@@ -1306,6 +1522,29 @@ export function SchedulesPanel({ t, workspaceId, workspaceName, canWrite }: Sche
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {t.slideBreakHint}
                       </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="schedule-item-secondary-body"
+                        className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+                      >
+                        {t.customSlideSecondaryBodyLabel}
+                      </label>
+                      <textarea
+                        id="schedule-item-secondary-body"
+                        rows={4}
+                        disabled={!canWrite}
+                        placeholder={t.customSlideSecondaryBodyPlaceholder}
+                        value={selectedItem.customSecondaryBody ?? ''}
+                        onChange={(e) =>
+                          updateSelectedItem((item) => ({
+                            ...item,
+                            customSecondaryBody: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 font-mono text-xs italic dark:border-slate-700"
+                      />
                     </div>
                   </div>
                 )}

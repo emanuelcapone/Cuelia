@@ -121,7 +121,14 @@ export function attachLiveSocketHandlers(
       }
     } else if (displayWorkspaceId) {
       const rawProfile = socket.handshake.auth?.profile;
-      const profile: OutputProfile = rawProfile === 'stage' ? 'stage' : 'main';
+      const profile: OutputProfile =
+        rawProfile === 'stage'
+          ? 'stage'
+          : rawProfile === 'obs'
+            ? 'obs'
+            : rawProfile === 'lyrics'
+              ? 'lyrics'
+              : 'main';
       const displayLabel =
         typeof socket.handshake.auth?.label === 'string' ? socket.handshake.auth.label : undefined;
       const displayId =

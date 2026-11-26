@@ -8,7 +8,7 @@ import {
 import type { AuthService } from '../auth/auth-service.js';
 import { createAuthGuards } from '../auth/auth-plugin.js';
 import type { MediaRepository } from './media-repository.js';
-import { inspectImageBuffer, MAX_IMAGE_BYTES } from './media-storage.js';
+import { inspectMediaBuffer, MAX_MEDIA_BYTES } from './media-storage.js';
 
 function cleanText(value: unknown, maxLength: number): string {
   if (typeof value !== 'string') return '';
@@ -25,7 +25,7 @@ function cleanFileName(value: unknown, fallbackExt: string): string {
     .replace(/[/\\]/g, '_')
     .replace(/[^a-zA-Z0-9._ -]/g, '_')
     .trim();
-  return base || `image.${fallbackExt}`;
+  return base || `media.${fallbackExt}`;
 }
 
 function cleanTags(raw: unknown): string[] {
@@ -43,22 +43,22 @@ function cleanTags(raw: unknown): string[] {
   return out;
 }
 
-function decodeBase64Image(raw: unknown): Uint8Array | null {
+function decodeBase64Media(raw: unknown): Uint8Array | null {
   if (typeof raw !== 'string') return null;
   let payload = raw.trim();
-  const dataUrlPrefix = /^data:image\/[a-zA-Z0-9.+-]+;base64,/i;
+  const dataUrlPrefix = /^data:(image|video|application)\/[a-zA-Z0-9.+-]+;base64,/i;
   if (dataUrlPrefix.test(payload)) {
     payload = payload.replace(dataUrlPrefix, '');
   }
   // Rough base64 length cap (~1.37x raw limit)
-  if (payload.length === 0 || payload.length > Math.ceil(MAX_IMAGE_BYTES * 1.4)) {
+  if (payload.length === 0 || payload.length > Math.ceil(MAX_MEDIA_BYTES * 1.4)) {
     return null;
   }
   if (!/^[A-Za-z0-9+/=\r\n]+$/.test(payload)) {
     return null;
   }
   const buf = Buffer.from(payload, 'base64');
-  if (buf.length === 0 || buf.length > MAX_IMAGE_BYTES) {
+  if (buf.length === 0 || buf.length > MAX_MEDIA_BYTES) {
     return null;
   }
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -111,28 +111,31 @@ export async function registerMediaPlugin(
         return reply.code(403).send({ error: 'FORBIDDEN_WORKSPACE' });
       }
 
-      const bytes = decodeBase64Image(request.body?.dataBase64);
+      const bytes = decodeBase64Media(request.body?.dataBase64);
       if (!bytes) {
         return reply.code(400).send({
           error: 'INVALID_IMAGE_DATA',
-          message: 'Image payload must be valid base64 up to 8 MB.',
+          message: 'Media payload must be valid base64 up to 24 MB.',
         });
       }
 
-      const inspected = inspectImageBuffer(bytes);
+      const inspected = inspectMediaBuffer(bytes);
       if (!inspected) {
         return reply.code(400).send({
           error: 'UNSUPPORTED_IMAGE_FORMAT',
-          message: 'Only PNG, JPEG, WebP and GIF images are supported.',
+          message: 'Only PNG, JPEG, WebP, GIF images and MP4, WebM videos are supported.',
         });
       }
 
       const fileName = cleanFileName(request.body?.fileName, inspected.extension);
-      const fallbackTitle = fileName.replace(/\.[^.]+$/, '') || 'Immagine';
+      const fallbackTitle =
+        fileName.replace(/\.[^.]+$/, '') || (inspected.isVideo ? 'Video' : 'Immagine');
       const title = cleanText(request.body?.title, 120) || fallbackTitle;
       const fitMode: ImageFitMode = isImageFitMode(request.body?.fitMode)
         ? request.body.fitMode
-        : 'contain';
+        : inspected.isVideo
+          ? 'cover'
+          : 'contain';
       const tags = cleanTags(request.body?.tags);
       const storageKey = `${randomUUID()}.${inspected.extension}`;
 
@@ -248,7 +251,7 @@ export async function registerMediaPlugin(
     },
   );
 
-  // Serves verified raster image bytes to authenticated users OR displays bound to the exact workspaceId.
+  // Serves verified raster image or video bytes to authenticated users OR displays bound to the exact workspaceId.
   app.get<{ Params: { id: string }; Querystring: { workspaceId?: string } }>(
     '/api/v1/media/:id/file',
     async (request, reply) => {
@@ -281,8 +284,41 @@ export async function registerMediaPlugin(
 
       try {
         const bytes = await mediaStorage.read(record.storageKey);
+        const total = bytes.length;
+        const rangeHeader = request.headers.range;
+
+        if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+          const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+          if (match) {
+            const startStr = match[1] ?? '';
+            const endStr = match[2] ?? '';
+            const start = startStr ? Number.parseInt(startStr, 10) : 0;
+            const end = endStr ? Math.min(total - 1, Number.parseInt(endStr, 10)) : total - 1;
+            if (
+              Number.isFinite(start) &&
+              Number.isFinite(end) &&
+              start >= 0 &&
+              start <= end &&
+              start < total
+            ) {
+              const chunk = bytes.subarray(start, end + 1);
+              return reply
+                .code(206)
+                .header('Content-Type', record.mimeType)
+                .header('Accept-Ranges', 'bytes')
+                .header('Content-Range', `bytes ${start}-${end}/${total}`)
+                .header('Content-Length', String(chunk.byteLength))
+                .header('X-Content-Type-Options', 'nosniff')
+                .header('Cache-Control', 'private, max-age=3600')
+                .send(Buffer.from(chunk));
+            }
+          }
+        }
+
         return reply
           .header('Content-Type', record.mimeType)
+          .header('Accept-Ranges', 'bytes')
+          .header('Content-Length', String(total))
           .header('X-Content-Type-Options', 'nosniff')
           .header('Cache-Control', 'private, max-age=3600')
           .send(Buffer.from(bytes));

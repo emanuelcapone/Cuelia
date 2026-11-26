@@ -4,6 +4,88 @@ Tutte le modifiche rilevanti al progetto vengono documentate in questo file, pas
 
 ---
 
+## [Passo 10] — Vista Mobile Lyrics (`/display/lyrics`), Sottotitoli multilingua / Traduzione contenuti, Bibbia bilingue e Registrazione audio sessione live (`docs/visione-prodotto.md` §2.2) (2026-11-26)
+
+### Vista Mobile Lyrics in sola lettura per sala e pubblico (`profile: 'lyrics'`, `/display/lyrics` e `/lyrics`)
+- Esteso `OUTPUT_PROFILES` in `packages/contracts/src/index.ts` con il quarto profilo di uscita **`lyrics` (`Mobile Lyrics`)** e registrate in `apps/web/src/App.tsx` e `apps/web/src/renderer/DisplayPage.tsx` le rotte **`/display/lyrics?workspace=...`** e **`/lyrics?workspace=...`**.
+- Aggiunto in `apps/web/src/renderer/OutputRenderer.tsx` il layout dedicato **Mobile Lyrics** per smartphone e tablet dei partecipanti in sala:
+  - Visualizzazione in sola lettura di tutte le slide del canto o del passo attivo, con evidenziazione della slide attualmente **IN ONDA**, etichetta sezione e sottotitolo nella seconda lingua.
+  - Controlli personali sul dispositivo per **ridurre/aumentare la dimensione del testo** (`A-` / `A+`, 4 livelli) e commutare tra **Tema chiaro** e **Tema scuro** senza influenzare gli altri display.
+- Aggiunti nella sezione uscite della **Regia live** (`LiveControlPanel.tsx`) i pulsanti **Apri Mobile Lyrics (`/display/lyrics`)** e **Copia URL Mobile Lyrics**, oltre alla possibilità di riassegnare da remoto qualsiasi display connesso al profilo `Mobile Lyrics`.
+
+### Sottotitoli multilingua, traduzione canti e proiezione Bibbia bilingue
+- Esteso `SongSection` con il campo opzionale **`translationLyrics`** e `ScheduleItem` con **`customSecondaryBody`**, propagati automaticamente in `Slide.secondaryText` da `generateSongSlides` e `generateCustomSlides`.
+- Aggiunto in `packages/contracts/src/index.ts` il generatore deterministico offline **`translateWorshipText(text, 'en' | 'it')`** e integrati nei pannelli **Libreria canti** (`SongLibraryPanel.tsx`) e **Scalette** (`SchedulesPanel.tsx`) i pulsanti rapidi **+ Traduci bozza EN** e **+ Traduci bozza IT** per generare con un clic una bozza di traduzione riga per riga (modificabile liberamente).
+- Esteso il pannello **Bibbia** (`BiblePanel.tsx`) e `biblePassageToScheduleItem` con il selettore **Traduzione secondaria bilingue (sottotitolo)**: permette di affiancare due traduzioni bibliche (es. `Riveduta 1927 (IT)` + `World English Bible (EN)`) allineando automaticamente ogni versetto primario con il corrispondente versetto tradotto in `Slide.secondaryText`.
+- Aggiunto in `LiveStateSnapshot` e `LiveHub` il comando realtime **`set_subtitles` (`showSubtitles`)** con pulsante rapido **Sottotitoli multilingua: Attivi / Nascosti** nella barra del monitor **LIVE** (`LiveControlPanel.tsx`), sincronizzato in tempo reale su **Display principale**, **Monitor palco**, **Overlay OBS** e **Mobile Lyrics**.
+
+### Registrazione audio della sessione live
+- Aggiunta nella **Regia live** (`LiveControlPanel.tsx`) la scheda **Registrazione audio sessione**:
+  - Cattura audio locale direttamente nel browser tramite `MediaRecorder` (con fallback WAV PCM locale quando l'ambiente non espone un ingresso microfonico hardware).
+  - Controlli **Avvia registrazione**, **Pausa** / **Riprendi**, **Termina registrazione**, cronometro `MM:SS` in tempo reale e link di **Scarica registrazione audio** a fine sessione.
+
+---
+
+## [Passo 9] — Automazione intelligente delle slide e riconoscimento del cantato (`RF-12`, `UC-06`) (2026-11-26)
+
+### Motore di riconoscimento del testo cantato e predizione della sezione successiva (`RF-12`)
+- Aggiunto in `packages/contracts/src/index.ts` il motore di allineamento testuale e predizione musicale **`matchTranscriptToSlides`**, progettato per il riconoscimento vocale durante i canti dal vivo:
+  - Normalizzazione Unicode NFD senza diacritici né punteggiatura, combinata con *recall/precision* lessicale, sovrapposizione di bigrammi di parole, similarità Jaccard sui trigrammi di caratteri (robusta alle trascrizioni STT parziali o imprecise) e continuità contestuale rispetto alla slide in onda (`currentSlideIndex`).
+  - Stima della **posizione corrente nel brano** (`matchedSlideIndex`, `matchedSectionLabel`, `confidence` `0..1`) e **predizione della sezione probabile successiva** (`predictedNextSlideIndex`, `predictedNextSectionLabel`), inclusa la ripresa automatica del ritornello (`chorus`) al termine dell'ultima strofa o del bridge.
+  - Gestione di **ripetizioni, salti di sezione e ritornelli spontanei** tramite il flag configurabile `allowSectionJumps` (salti liberi verso ritornello/bridge oppure avanzamento sequenziale prudente).
+
+### Astrazione provider STT (`SpeechToTextProvider`) e API Realtime / REST (`RF-12`)
+- Definita l'astrazione indipendente dal motore di *speech-to-text* (`STT_PROVIDERS`: `browser_speech` Web Speech API locale, `local_whisper` Whisper / STT locale via HTTP/WebSocket, `gemini_live` Gemini Live STT, `manual_feed` simulazione o testo diretto).
+- Esteso `LiveHub` (`apps/server/src/modules/live/live-hub.ts`) con i comandi `set_automation` e `ingest_transcript` e creato il modulo Fastify `apps/server/src/modules/automation/automation-plugin.ts` con gli endpoint REST `POST /api/v1/automation/config` e `POST /api/v1/automation/transcript` (utilizzabili anche da worker Whisper/STT esterni in LAN con autenticazione Bearer e isolamento per spazio di lavoro).
+
+### Pannello di controllo Automazione in Regia Live e disattivazione immediata (`RF-12`)
+- Aggiunto in `apps/web/src/components/LiveControlPanel.tsx` il pannello **Automazione intelligente slide (Riconoscimento cantato)**:
+  - Scelta della modalità: **Disattivata (`off`)**, **Assistita / Suggerimento (`assist`)** (evidenzia la slide rilevata e la sezione successiva prevista con pulsante rapido *Vai alla slide rilevata*) e **Automatica (`auto`)** (avanza automaticamente quando la confidenza raggiunge la soglia `35%..80%`).
+  - Cattura microfonica diretta nel browser tramite **Web Speech API** (`SpeechRecognition` / `webkitSpeechRecognition`) e campo di invio rapido / simulazione di frase cantata per test e regia assistita.
+  - Pulsante **Disattiva subito** sempre accessibile per spegnere istantaneamente l'automazione e il microfono senza mai bloccare il controllo manuale né interrompere le uscite di proiezione attive.
+
+---
+
+## [Passo 8] — Riproduzione video con controlli playback, Presentazioni PDF multipagina, Timer/Countdown live, Banner annunci e Uscita Overlay OBS (`RF-11`) (2026-11-26)
+
+### Riproduzione di video caricati e controlli essenziali di playback (`RF-11`)
+- Esteso `SCHEDULE_ITEM_KINDS` in `packages/contracts/src/index.ts` con l'elemento autonomo **`video`** (`Slide.videoUrl`) oltre ai video di sfondo in loop dei canti.
+- Aggiunto lo stato autorevole `LiveStateSnapshot.videoPlayback` (`playing`, `muted`, `loop`, `restartCount`) e il comando realtime `control_video` (`play`, `pause`, `restart`, `toggle_mute`, `toggle_loop`) in `LiveHub`, con barra di controllo playback dedicata nella **Regia live** (`LiveControlPanel.tsx`) e nel **Telecomando mobile** (`RemoteControlPanel.tsx`) sincronizzata con `<video>` su `OutputRenderer.tsx`.
+
+### Presentazioni PDF multipagina (`RF-11`)
+- Esteso `inspectMediaBuffer` in `apps/server/src/modules/media/media-storage.ts` per validare i file **PDF (`application/pdf`)** tramite firma binaria `%PDF-` (fino a 24 MB) e contare automaticamente il numero di pagine (`estimatePdfPageCount`).
+- Aggiunto il tipo di elemento in scaletta **`presentation`** (`Slide.pdfUrl`, `Slide.pdfPage`, `ScheduleItem.pageCount` configurabile da `1` a `200`): ogni pagina del PDF diventa una slide navigabile (`Precedente` / `Successiva` / salto diretto) in `SlidePreviewStage.tsx`, `SchedulesPanel.tsx`, `LiveControlPanel.tsx` e `OutputRenderer.tsx`.
+
+### Timer, Countdown e Banner annunci in sovrimpressione (`RF-11`)
+- Aggiunto in `LiveHub` e `LiveStateSnapshot` il **Timer / Countdown live** (`set_countdown`: `start`, `pause`, `resume`, `reset`, `stop`, con preset rapidi `1m`, `3m`, `5m`, `10m`, `15m`, durata personalizzata, etichetta e visibilità indipendente su **Display principale / OBS** e **Monitor palco**).
+- Aggiunto il **Banner annunci in sovrimpressione** (`set_announcement`: testo libero, posizione `In basso` o `In alto`, stile `Banner fisso` o `Scorrevole`) che compare in diretta sopra il canto o il passo attivo senza interrompere la proiezione.
+
+### Uscita dedicata Overlay OBS per lo streaming (`RF-11`)
+- Aggiunto il terzo profilo di uscita **`obs` (`Overlay OBS`)** sulla rotta dedicata **`/display/obs?workspace=...`** (selezionabile anche da remoto nel registro dei display connessi):
+  - Sfondo completamente trasparente (`backgroundColor: 'transparent'`) pronto per **OBS Browser Source**.
+  - Sottotitolo lower-third elegante con card semitrasparente (`backdrop-blur`), supporto ai 10 font e alla dissolvenza configurabile (`fadeDurationMs`), oltre a countdown e banner annunci in sovrimpressione.
+
+---
+
+## [Migliorie MVP] — Modelli di tema pronti, 10 font e tipografia avanzata, Dissolvenza uscite e Video di sfondo per i canti (2026-11-25)
+
+### Galleria modelli di tema pronti (`THEME_PRESETS`) e tipografia avanzata (`RF-06`)
+- Aggiunti in `packages/contracts/src/index.ts` e in `apps/web/src/components/ThemesPanel.tsx` **8 modelli di tema pronti all'uso** (*Notte Stellata*, *Oro Liturgico*, *Smeraldo Bosco*, *Ambra Acustico*, *Velluto Imperiale*, *Sala Grande Alto Contrasto*, *Cinema Sottotitoli (In basso)*, *Luce Diurna / Conferenza*), caricabili nell'editor o creabili con un clic.
+- Espansa la personalizzazione tipografica del testo proiettato da 4 a **10 famiglie di font** (`Sans-serif moderno`, `Umanista`, `Geometrico`, `Serif classico`, `Editoriale`, `Slab Serif`, `Display palco`, `Condensato`, `Arrotondato`, `Monospace`), con controlli dedicati per **peso testo** (`Normale`, `Semigrassetto`, `Grassetto`), **corsivo**, **spaziatura lettere** (`Compatta`, `Normale`, `Ampia`) e **posizione verticale** (`In alto`, `Al centro`, `In basso (Sottotitolo)`).
+
+### Dissolvenza morbida su Nero, Logo e Pulisci testo (`RF-05`, `RF-06`)
+- Aggiunta a `ThemeOutputStyle` la durata configurabile della dissolvenza (`fadeDurationMs`: `Istantanea`, `Rapida 0,3 s`, `Morbida 0,6 s`, `Cinematografica 1,0 s`).
+- Riprogettato il renderer del **Display principale** (`apps/web/src/renderer/OutputRenderer.tsx`) e il monitor 16:9 della **Regia live** (`apps/web/src/components/LiveControlPanel.tsx`) su livelli sovrapposti persistenti con transizione CSS `transition-opacity`: il passaggio tra `In onda`, `Pulisci testo (solo sfondo)`, `Logo` e `Nero` avviene in dissolvenza fluida senza smontare il contenitore né interrompere la riproduzione di eventuali video di sfondo.
+
+### Video in loop come sfondo ai canti e ai temi (`RF-06`, `RF-08`)
+- Esteso il modulo media (`apps/server/src/modules/media/media-storage.ts`, `media-plugin.ts`, `apps/web/src/components/MediaPanel.tsx`) per accettare video in loop **MP4 (H.264)** e **WebM (VP8/VP9)** fino a 24 MB con verifica binaria dei magic bytes (`ftyp` per MP4, `1A 45 DF A3` per WebM) e streaming HTTP `206 Partial Content` (`Accept-Ranges: bytes` / `Content-Range`).
+- Possibilità di impostare un video in loop muto (`<video autoPlay loop muted playsInline>`):
+  - **Nel tema grafico** (`backgroundType: 'video'`) con velo scuro di leggibilità regolabile.
+  - **Per singolo canto o elemento in scaletta** (`SchedulesPanel.tsx` → selettore *Video di sfondo (canto)* con anteprima immediata in `SlidePreviewStage.tsx`).
+  - **Al volo durante la Regia live** (`LiveControlPanel.tsx` → comando realtime `set_background_video` per attivare, cambiare o rimuovere il video di sfondo mentre si proietta il testo).
+
+---
+
 ## [Passo 7] — Controllo remoto mobile/tablet, Persistenza stato live e Backup spazio (RF-09, RF-10, RNF-08 — Completamento MVP) (2026-11-25)
 
 ### Persistenza stato live al riavvio (`RF-10`, Criterio MVP #9)

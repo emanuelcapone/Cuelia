@@ -48,7 +48,7 @@ export async function buildApp({
     process.env.MEDIA_DIR ??
     process.env.MEDIA_ROOT ??
     (process.env.DATABASE_URL ? resolve('data/media') : ''),
-  autoMigrate = true,
+  autoMigrate = process.env.CUELIA_AUTO_MIGRATE !== 'false',
   authService: providedAuthService,
   liveStateRepo: providedLiveStateRepo,
 }: BuildAppOptions = {}) {

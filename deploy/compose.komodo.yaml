@@ -8,6 +8,7 @@ services:
       DATABASE_URL: postgres://cuelia:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/cuelia
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://cuelia.chiesasiloe.it}
+      CUELIA_AUTO_MIGRATE: "false"
       LOG_LEVEL: info
       CUELIA_RELEASE: ${CUELIA_TAG}
       CUELIA_DEPLOYMENT: ${CUELIA_DEPLOYMENT:-bootstrap}
@@ -16,7 +17,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
+  migrate:
+    image: ghcr.io/chiesasiloe/cuelia:${CUELIA_TAG:?Set CUELIA_TAG}
+    pull_policy: always
+    command: ["npm", "run", "db:migrate:deploy"]
+    environment:
+      DATABASE_URL: postgres://cuelia:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/cuelia
+      CUELIA_DEPLOYMENT: ${CUELIA_DEPLOYMENT:-manual}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
   db:
     image: postgres:17-bookworm
     environment:

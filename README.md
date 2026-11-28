@@ -2,7 +2,7 @@
 
 Regia multimediale web per culti ed eventi: canti, passi biblici e proiezioni su più display. Progettata per funzionare in LAN, anche senza Internet, con interfaccia multilingua.
 
-**Stato:** scaffold iniziale. Sono disponibili avvio web/server, pagine regia e display, italiano/inglese e pipeline CI/CD. Le funzionalità di prodotto e l'autenticazione sono da sviluppare.
+**Stato:** MVP in sviluppo con autenticazione, spazi di lavoro, canti, scalette, temi, media, Bibbia e proiezioni realtime. Per preparare e gestire una sessione leggere [la guida d'uso](docs/uso.md).
 
 ## Avvio rapido
 
@@ -15,7 +15,7 @@ npm run dev
 
 Regia: [localhost:5173](http://localhost:5173). Display: `/display/main` e `/display/stage`. API: [localhost:3000/api/v1/info](http://localhost:3000/api/v1/info).
 
-Lo scaffold parte senza database. Per configurazione, PostgreSQL, migrazioni e container consultare [la guida di sviluppo](docs/sviluppo.md).
+Senza DATABASE_URL il server usa archivi in memoria; per conservare dati e utenti configurare PostgreSQL. Per configurazione, PostgreSQL, migrazioni e container consultare [la guida di sviluppo](docs/sviluppo.md).
 
 ## Struttura e stack
 
@@ -29,11 +29,12 @@ Lo scaffold parte senza database. Per configurazione, PostgreSQL, migrazioni e c
 
 ## Sviluppo e release
 
-Si lavora su `feature/*`, `fix/*` o `chore/*`, con PR verso `main`. La CI verifica lint, tipi, test, build e container. Il push di un tag versione (es. `v0.1.1`) su un commit integrato in `main` avvia build e pubblicazione su `ghcr.io/chiesasiloe/cuelia:<tag>`. Dopo la pubblicazione, Komodo distribuisce su Asus e la pipeline verifica la versione online.
+Si lavora su `feature/*`, `fix/*` o `chore/*`, con PR verso `main`. La CI verifica lint, tipi, test, build e migrazioni nell'immagine finale con PostgreSQL. Il push di un tag versione (es. `v0.1.1`) su un commit integrato in `main` avvia build e pubblicazione su `ghcr.io/chiesasiloe/cuelia:<tag>`. Dopo la pubblicazione, Komodo applica le migrazioni prima di avviare l'app; la pipeline verifica versione online e readiness PostgreSQL.
 
 - [Visione prodotto e requisiti](docs/visione-prodotto.md)
 - [Istruzioni per agenti e flusso di rilascio](AGENTS.md)
 - [Guida per lo sviluppo](docs/sviluppo.md)
+- [Guida d'uso](docs/uso.md)
 - [Deploy Komodo, tunnel e rollback](docs/deploy-komodo.md)
 
 Sito: https://cuelia.chiesasiloe.it

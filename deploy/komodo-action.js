@@ -13,15 +13,17 @@ if (!/^CUELIA_TAG=.+$/m.test(previous)) throw new Error("Missing CUELIA_TAG");
 let environment = previous.replace(/^CUELIA_TAG=.*$/m, `CUELIA_TAG=${tag}`);
 environment = environment.replace(/^CUELIA_DEPLOYMENT=.*\n?/m, "");
 environment = environment.trimEnd() + `\nCUELIA_DEPLOYMENT=${body.deploymentId}\n`;
-await komodo.write("UpdateStack", { id: stackId, config: { environment } });
+const ignoreServices = [...new Set([...(stack.config?.ignore_services ?? []), "migrate"])];
+await komodo.write("UpdateStack", { id: stackId, config: { environment, ignore_services: ignoreServices } });
 console.log(`Deploying Cuelia ${tag} on Asus`);
 const update = await komodo.execute_and_poll("DeployStack", { stack: stackId });
 if (!update.success) {
   await komodo.write("UpdateStack", { id: stackId, config: { environment: previous } });
-  const rollback = await komodo.execute_and_poll("DeployStack", { stack: stackId });
-  throw new Error(`Deploy failed. Previous configuration restored; rollback success: ${rollback.success}`);
+  throw new Error("Deploy failed. Previous tag selection restored without redeploying it. Inspect migrate logs and database compatibility before a manual retry or rollback.");
 }
-const response = await fetch("https://cuelia.chiesasiloe.it/health/live", { signal: AbortSignal.timeout(15000) });
-if (!response.ok) throw new Error(`Public health check failed: ${response.status}`);
+const response = await fetch("https://cuelia.chiesasiloe.it/health/ready", { signal: AbortSignal.timeout(15000) });
+if (!response.ok || (await response.json()).database !== "ready") {
+  throw new Error(`Public PostgreSQL readiness check failed: ${response.status}`);
+}
 console.log(`Cuelia ${tag} deployed and reachable through Cloudflare`);
 

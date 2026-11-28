@@ -34,8 +34,8 @@ while (Date.now() < deadline) {
     if (info.ok) {
       const data = await info.json();
       if (data.releaseTag === tag && data.deploymentId === deploymentId) {
-        const health = await fetch('https://cuelia.chiesasiloe.it/health/live', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-        if (health.ok) {
+        const health = await fetch('https://cuelia.chiesasiloe.it/health/ready', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        if (health.ok && (await health.json()).database === 'ready') {
           console.log(`Cuelia ${tag} (${deploymentId}) is healthy at https://cuelia.chiesasiloe.it`);
           process.exit(0);
         }

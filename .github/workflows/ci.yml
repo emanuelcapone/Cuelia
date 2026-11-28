@@ -47,19 +47,5 @@ jobs:
           tags: cuelia:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Start container and verify liveness, SPA and API
-        run: |
-          docker run -d --name cuelia-ci -p 127.0.0.1:3000:3000 cuelia:ci
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:3000/health/live; then break; fi
-            sleep 1
-          done
-          curl --fail http://127.0.0.1:3000/health/live
-          curl --fail http://127.0.0.1:3000/display/stage | grep 'id="root"'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/v1/missing)" = 404
-      - name: Container logs
-        if: failure()
-        run: docker logs cuelia-ci
-      - name: Stop container
-        if: always()
-        run: docker rm -f cuelia-ci || true
+      - name: Verify production migrations, upgrades, failure gating and readiness
+        run: bash scripts/test-container-migrations.sh

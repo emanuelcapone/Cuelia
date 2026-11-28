@@ -17,7 +17,8 @@
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node --env-file-if-exists=.env dist/server/apps/server/src/index.js",
     "db:generate": "node --env-file-if-exists=.env node_modules/drizzle-kit/bin.cjs generate",
-    "db:migrate": "node --env-file-if-exists=.env node_modules/drizzle-kit/bin.cjs migrate"
+    "db:migrate": "tsx --env-file-if-exists=.env apps/server/src/db/migrate.ts",
+    "db:migrate:deploy": "node --env-file-if-exists=.env dist/server/apps/server/src/db/migrate.js"
   },
   "dependencies": {
     "@fastify/static": "10.1.12",

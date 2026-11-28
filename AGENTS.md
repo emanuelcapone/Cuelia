@@ -60,7 +60,7 @@ I check sono `Quality checks` e `Container smoke test`. Le protezioni di branch 
 1. Scegliere una versione non ancora usata nel formato `vMAJOR.MINOR.PATCH` oppure `vMAJOR.MINOR.PATCH-rc.N`.
 2. Integrare le modifiche in `main`, verificare la CI e creare il tag sul commit da rilasciare. Controllare i tag remoti prima di procedere.
 3. Fare push del tag: `.github/workflows/release.yml` verifica formato e appartenenza del commit alla storia di `main`, ripete la CI e pubblica solo se tutti i controlli passano.
-4. Verificare che `Publish container` completi anche il job `Deploy Cuelia on Asus`: dopo il push GHCR, il webhook dedicato attiva Komodo e il job attende tag e deploymentId del proprio run su /api/v1/info e il controllo /health/live. Riportare versione, link al run ed esito.
+4. Verificare che `Publish container` completi anche il job `Deploy Cuelia on Asus`: dopo il push GHCR, il webhook dedicato attiva Komodo e il job attende tag e deploymentId del proprio run su /api/v1/info e il controllo /health/ready con database=ready. Riportare versione, link al run ed esito.
 5. Se fallisce, leggere i log e correggere su un nuovo branch. Non spostare o sovrascrivere tag di release già pubblicati; usare una nuova versione quando cambia il codice.
 
 ```sh
@@ -78,3 +78,18 @@ Non viene pubblicato il tag Docker `latest`; il deploy usa una versione esplicit
 
 ## Deploy su Asus
 Seguire [la guida Komodo](docs/deploy-komodo.md). Il webhook cuelia-release-deploy può aggiornare solo lo stack Cuelia; mantenere le credenziali amministrative fuori da GitHub e dal codice. Conservare variabili private e volumi. Il tunnel esistente inoltra cuelia.chiesasiloe.it a 127.0.0.1:8005. Mantenere allineati deploy/compose.komodo.yaml e deploy/komodo-action.js con le copie operative in Komodo.
+
+## Migrazioni del database
+- Ogni modifica persistente allo schema richiede una migrazione Drizzle generata durante lo sviluppo, revisionata e committata con SQL, journal e snapshot. Non modificare migrazioni già rilasciate né usare `drizzle-kit push` come procedura di deploy.
+- Usare `npm run db:generate` per generare e `npm run db:migrate` per applicare in sviluppo. In produzione usare `npm run db:migrate:deploy` nell'immagine della stessa release dell'app, senza dipendere da drizzle-kit/tsx.
+- Conservare `apps/server/drizzle` nell'immagine finale. File o journal mancanti, bundle vuoto ed errori SQL devono produrre un errore bloccante; non introdurre salti silenziosi.
+- In Compose mantenere l'ordine db healthy → migrate completato con successo → app. Disabilitare le migrazioni nell'app di produzione con `CUELIA_AUTO_MIGRATE=false`; il runner usa un advisory lock PostgreSQL per serializzare esecuzioni concorrenti.
+- Per cambi a schema, migrazioni, immagine o orchestrazione verificare l'immagine finale su PostgreSQL vuoto, avanzamento da migrazioni precedenti con dati conservati, riapplicazione, concorrenza e blocco dell'app su errore. Il job Container smoke test esegue questi controlli.
+- Prima del rilascio verificare backup ripristinabile e compatibilità con la versione precedente. Il rollback di un'immagine non annulla lo schema; non automatizzare downgrade SQL o adozione di tabelle prive di storico Drizzle. Preferire migrazioni additive e separare rimozioni incompatibili in rilasci successivi.
+
+## Documentazione tecnica e d'uso
+- Ogni PR deve mantenere allineati codice, configurazione e documentazione. Aggiornare nello stesso cambiamento ciò che è interessato, senza rimandarlo a un'attività futura.
+- Per sviluppo e operazioni aggiornare README, docs/sviluppo.md, docs/deploy-komodo.md, esempi di configurazione e queste istruzioni quando cambiano comandi, dipendenze, schema, API, deploy o procedure di recupero.
+- Per l'uso del prodotto aggiornare docs/uso.md quando cambiano schermate, percorsi, permessi, flussi o limiti visibili agli utenti. Mantenere nomi e passaggi coerenti con l'interfaccia italiana e inglese.
+- Aggiornare la visione prodotto se cambia il perimetro/requisito e CHANGELOG.md per modifiche rilevanti. Distinguere funzionalità implementate, obiettivi e limitazioni: non presentare una funzionalità prevista come disponibile.
+- Verificare link, percorsi, comandi ed esempi; nella PR indicare le pagine aggiornate oppure perché non serve modificarle. La documentazione d'uso non sostituisce il backup completo di PostgreSQL e media.

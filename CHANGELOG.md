@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti al progetto vengono documentate in questo file, pas
 
 ---
 
+## Migrazioni nel deploy e documentazione (2026-11-28)
+
+- Incluso il bundle Drizzle nell'immagine finale e aggiunto il runner runtime senza dipendenze di sviluppo.
+- Aggiunto il servizio migrate, obbligatorio prima di app; errori e artefatti mancanti bloccano l'avvio, con advisory lock per runner concorrenti.
+- Rafforzati CI con PostgreSQL reale, verifica upgrade/idempotenza/errori e health check di readiness; rimosso il rollback automatico dell'immagine dopo errori del deploy.
+- Aggiornate le istruzioni agenti, la guida tecnica e di deploy; aggiunta la guida d'uso con i limiti delle funzioni attuali.
+
+---
+
 ## [Passo 10] — Vista Mobile Lyrics (`/display/lyrics`), Sottotitoli multilingua / Traduzione contenuti, Bibbia bilingue e Registrazione audio sessione live (`docs/visione-prodotto.md` §2.2) (2026-11-26)
 
 ### Vista Mobile Lyrics in sola lettura per sala e pubblico (`profile: 'lyrics'`, `/display/lyrics` e `/lyrics`)

@@ -1,30 +1,27 @@
 # Guida per lo sviluppo
 
-## Confini dello scaffold
+## Stato e struttura
 
-Sono funzionanti bootstrap web/server, due URL display, selezione lingua/tema, API info, liveness e handshake Socket.IO.
-Non sono implementati login, autorizzazioni, tabelle, libreria, scalette, sincronizzazione live, upload, gestione monitor, OBS o STT.
-Better Auth e Socket.IO client sono predisposti come dipendenze; non simulano funzionalità complete.
-Il renderer riceve dati tramite props e resta separato dalla regia. Le API di dominio non esistono ancora.
+Il codice include autenticazione e ruoli, spazi di lavoro, canti, scalette, temi, Bibbia, media, regia e display realtime, controllo remoto e backup applicativo. I requisiti restano in [visione prodotto](visione-prodotto.md); le operazioni utente sono in [guida d'uso](uso.md). Verificare il comportamento della release in uso prima di assumere disponibili tutte le evoluzioni previste.
 
-## Flusso di lavoro
+- `apps/web/src`: React, interfaccia e renderer.
+- `apps/server/src`: API, autorizzazioni, servizi e repository.
+- `apps/server/src/db/schema.ts`: schema Drizzle.
+- `apps/server/drizzle`: migrazioni SQL e metadati versionati.
+- `packages/contracts/src`: contratti condivisi.
 
-1. Partire da main aggiornato e creare `feature/<requisito>`.
-2. Implementare un requisito piccolo con criteri di accettazione dalla visione prodotto.
-3. Aggiungere stringhe in entrambe le lingue e contratti condivisi quando necessari.
-4. Eseguire i controlli di AGENTS.md, aprire PR e attendere revisione e CI.
-5. Integrare in main; la pubblicazione avviene solo al push di un tag versione.
+## Avvio locale con dati persistenti
 
-## Primo percorso suggerito
+Prerequisiti: Node.js 24, npm e Docker Compose.
 
-1. Schema utenti e Better Auth con migrazioni, sessioni e ruoli; autorizzazione REST e realtime prima dei comandi live.
-2. RF-01: canti e ricerca, repository PostgreSQL e API validate.
-3. RF-02/03: editor e scalette con Preview separata dal Live.
-4. RF-04/05/10: stato centrale versionato, comandi autorizzati, riconnessione e conservazione dell'ultima slide sui display.
+```sh
+npm ci
+cp .env.example .env
+```
 
-## Database nello sviluppo locale
+Impostare nella `.env` POSTGRES_PASSWORD, aggiornare DATABASE_URL con la stessa password e scegliere BETTER_AUTH_SECRET stabile di almeno 32 caratteri. Per il frontend di sviluppo usare BETTER_AUTH_URL=http://localhost:5173.
 
-Creare un file locale `compose.dev.yaml` (non contiene segreti):
+Creare `compose.dev.yaml` locale (ignorato da Git):
 
 ```yaml
 services:
@@ -35,47 +32,43 @@ services:
 
 ```sh
 docker compose -f compose.yaml -f compose.dev.yaml up -d db
+npm run db:migrate
+npm run dev
 ```
 
-DATABASE_URL nel processo Node punta a localhost; nel container punta al servizio db.
-Le migrazioni generate vanno committate e applicate esplicitamente; evitare modifiche automatiche allo schema all'avvio.
+Vite usa http://localhost:5173 e inoltra API/Socket.IO al server su porta 3000. DATABASE_URL punta a localhost per Node locale e al servizio `db` nei container. Senza DATABASE_URL il server usa archivi in memoria, utili per test e prove: non sono persistenti. Con DATABASE_URL, l'avvio locale applica per default le migrazioni; `CUELIA_AUTO_MIGRATE=false` delega la gestione a un runner separato.
 
-## UI e adapter
+## Modificare lo schema
 
-La configurazione shadcn/ui è in components.json; aggiungere solo i componenti necessari in apps/web/src/components/ui e i relativi token CSS quando si adotta un componente.
-Le stringhe sono in i18n.ts (fallback italiano). La preferenza attuale è locale al browser; la preferenza per utente arriva con auth.
-Gli adapter di storage/STT implementano le interfacce in packages/contracts. Nessun provider cloud è richiesto per avviare lo scaffold.
-Il supporto Window Management API rimane opzionale: mantenere URL display apribili manualmente.
+1. Modificare `schema.ts` e generare SQL/metadati con `npm run db:generate`.
+2. Revisionare SQL e impatto sui dati. Non rigenerare o riscrivere la storia già rilasciata.
+3. Applicare con `npm run db:migrate` su un DB di sviluppo e verificare dati esistenti.
+4. Committare schema, SQL, journal e snapshot insieme alla funzionalità.
 
-## Riferimenti
+Il runner applica solo migrazioni pendenti tramite Drizzle e serializza le esecuzioni con un advisory lock PostgreSQL. Non genera SQL in produzione. La mancanza del bundle o un errore sono bloccanti. La cancellazione della cartella non è un modo per disabilitare le migrazioni.
 
-- [GitHub: pubblicazione immagini](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
-- [Tailwind con Vite](https://tailwindcss.com/docs/installation/using-vite)
-- [Fastify server](https://fastify.dev/docs/latest/Reference/Server/)
-
-## Comandi e produzione
-
-I comandi di verifica e il flusso di rilascio sono in [AGENTS.md](../AGENTS.md).
-
-`npm run build` prepara frontend e server; `npm start` serve API, SPA e renderer su http://localhost:3000.
-Per generare e applicare le migrazioni usare `npm run db:generate` e `npm run db:migrate`, con DATABASE_URL nella .env o nell'ambiente. Lo schema dello scaffold è vuoto.
-
-Per avviare tutto in container:
+## Build e container
 
 ```sh
-cp .env.example .env
-# Impostare POSTGRES_PASSWORD nella .env.
-# Aggiornare anche DATABASE_URL con la stessa password per i processi Node locali.
+npm run build
+npm start
+# Configurazione .env come sopra
+# Per il container app impostare BETTER_AUTH_URL all'URL servito (es. http://localhost:3000).
 docker compose up --build -d
 ```
 
-PostgreSQL e media usano volumi persistenti. Il binding dell'app è localhost; l'autenticazione è ancora da implementare. Il controllo /health/live verifica il processo, non la disponibilità del DB.
+L'immagine finale contiene solo dipendenze runtime, build e migrazioni. `npm run db:migrate:deploy` esegue il runner compilato. Compose usa la stessa immagine per `migrate` e `app`; attende PostgreSQL healthy, poi il completamento di `migrate`, quindi avvia l'app con migrazioni automatiche disabilitate. Media e DB restano in volumi persistenti.
 
-Per usare un'immagine pubblicata, dopo autenticazione GHCR se il package è privato:
+Per usare un'immagine già pubblicata, impostare CUELIA_IMAGE=ghcr.io/chiesasiloe/cuelia:<tag> nell'ambiente, scaricare entrambi i servizi app e migrate e avviare lo stack con `--no-build`. Non eseguire `down -v` su dati da conservare.
 
-```sh
-CUELIA_IMAGE=ghcr.io/chiesasiloe/cuelia:v0.1.0 docker compose pull app
-CUELIA_IMAGE=ghcr.io/chiesasiloe/cuelia:v0.1.0 docker compose up -d --no-build app
-```
+## Verifica
 
-Usare la versione desiderata al posto di v0.1.0. La pipeline pubblica l'immagine e distribuisce automaticamente su Asus tramite Komodo; non pubblica il tag Docker latest. Vedere [deploy, tunnel e rollback](deploy-komodo.md).
+Eseguire i controlli di [AGENTS.md](../AGENTS.md). La CI costruisce e prova l'immagine reale con PostgreSQL: DB vuoto, prefisso precedente delle migrazioni, dati preservati, riapplicazione, concorrenza, errore SQL e blocco dell'app su bundle mancante. `bash scripts/test-container-migrations.sh` riproduce questi test dopo `docker build -t cuelia:ci .`: usa solo progetti/volumi CI temporanei.
+
+`/health/live` verifica il processo; `/health/ready` verifica l'accesso al database (503 se indisponibile). Nei deploy persistenti richiedere anche `database=ready`, non `database=memory`.
+
+## UI, adapter e documentazione
+
+Usare le risorse italiano/inglese in i18n.ts. Tenere i componenti shadcn in `apps/web/src/components/ui` e gli adapter storage/STT dietro i contratti condivisi. Le API monitor avanzate restano opzionali; mantenere URL display apribili manualmente.
+
+Aggiornare nello stesso PR documentazione di sviluppo, [guida d'uso](uso.md), deploy e changelog quando coinvolti. Per rilascio, backup e recupero su Asus consultare [la guida Komodo](deploy-komodo.md).

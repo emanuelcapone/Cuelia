@@ -72,7 +72,7 @@ function sanitizeLayout(raw: unknown): SlideLayoutConfig {
   };
 }
 
-function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
+export function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const kind = isScheduleItemKind(obj.kind) ? obj.kind : 'custom_text';

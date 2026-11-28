@@ -72,3 +72,7 @@ Eseguire i controlli di [AGENTS.md](../AGENTS.md). La CI costruisce e prova l'im
 Usare le risorse italiano/inglese in i18n.ts. Tenere i componenti shadcn in `apps/web/src/components/ui` e gli adapter storage/STT dietro i contratti condivisi. Le API monitor avanzate restano opzionali; mantenere URL display apribili manualmente.
 
 Aggiornare nello stesso PR documentazione di sviluppo, [guida d'uso](uso.md), deploy e changelog quando coinvolti. Per rilascio, backup e recupero su Asus consultare [la guida Komodo](deploy-komodo.md).
+
+## Contratti REST e servizi condivisi
+
+Ogni feature deve essere pilotabile via REST; seguire il requisito API-first in AGENTS.md e aggiornare [la guida API](api.md). I comandi della regia transitano da `live-command-service.ts`: autorizzazione, workspace, temi, esecuzione, salvataggio e broadcast sono condivisi da REST, Socket.IO e dagli endpoint automazione. Aggiungere lì le regole comuni, evitando implementazioni parallele nei trasporti. I test `live-rest.test.ts` verificano controllo senza UI, persistenza, propagazione ai display e accessi negati. Preview e traduzioni sono trasformazioni senza effetti sul Live.

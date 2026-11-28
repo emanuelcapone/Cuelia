@@ -4,6 +4,13 @@ Tutte le modifiche rilevanti al progetto vengono documentate in questo file, pas
 
 ---
 
+## API-first e controllo REST della regia (non rilasciato)
+
+- Reso esplicito in AGENTS.md e nella checklist PR il requisito REST per ogni feature applicativa, con test, permessi e documentazione nello stesso cambiamento (RF-14).
+- Aggiunti POST /api/v1/live/commands, /api/v1/live/preview e /api/v1/translations/draft; tutti i comandi live ora disponibili via HTTP.
+- Unificata l'esecuzione dei comandi REST, Socket.IO e automazione; mantenuti controllo workspace, RBAC, persistenza e broadcast ai display.
+- Aggiunta la guida API con esempi, copertura e limiti delle funzioni locali del browser.
+
 ## Migrazioni nel deploy e documentazione (2026-11-28)
 
 - Incluso il bundle Drizzle nell'immagine finale e aggiunto il runner runtime senza dipendenze di sviluppo.

@@ -291,6 +291,14 @@ Il sistema deve:
 
 ---
 
+### RF-14 — Integrazioni e automazione via REST
+
+**Priorità: P0.** Ogni funzione applicativa deve essere accessibile tramite API REST versionate, con gli stessi permessi, isolamento workspace e comportamento della UI. Il canale realtime propaga lo stato ai client e può offrire comandi equivalenti, senza sostituire REST.
+
+**Criterio di accettazione:** un sistema terzo autenticato prepara i contenuti, legge lo stato, invia un elemento in onda, cambia slide e configura le uscite senza una sessione di regia browser; i display connessi ricevono gli aggiornamenti. Contratti, errori e limiti devono essere documentati e verificati da test HTTP. Le capacità locali del dispositivo richiedono un client attivo e il consenso del browser; il loro eventuale controllo remoto deve essere progettato esplicitamente.
+
+---
+
 ## 4. Requisiti non funzionali
 
 I valori numerici seguenti sono **target progettuali proposti**, da validare con test sul campo.

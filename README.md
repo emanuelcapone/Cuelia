@@ -35,6 +35,7 @@ Si lavora su `feature/*`, `fix/*` o `chore/*`, con PR verso `main`. La CI verifi
 - [Istruzioni per agenti e flusso di rilascio](AGENTS.md)
 - [Guida per lo sviluppo](docs/sviluppo.md)
 - [Guida d'uso](docs/uso.md)
+- [API REST e integrazioni](docs/api.md)
 - [Deploy Komodo, tunnel e rollback](docs/deploy-komodo.md)
 
 Sito: https://cuelia.chiesasiloe.it

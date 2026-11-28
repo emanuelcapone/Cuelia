@@ -22,6 +22,7 @@ import {
   createLiveStateRepository,
   type LiveStateRepository,
 } from './modules/live/live-state-repository.js';
+import { createLiveCommandService } from './modules/live/live-command-service.js';
 import { attachLiveSocketHandlers, registerLivePlugin } from './modules/live/live-plugin.js';
 import { registerBackupPlugin } from './modules/backup/backup-plugin.js';
 import { registerAutomationPlugin } from './modules/automation/automation-plugin.js';
@@ -131,6 +132,7 @@ export async function buildApp({
   }));
 
   let ioInstance: Server | null = null;
+  const liveCommands = createLiveCommandService(authService, liveHub, themeRepo, liveStateRepo, () => ioInstance);
 
   await registerAuthPlugin(app, authService);
   await registerSongsPlugin(app, authService, songRepo);
@@ -138,8 +140,8 @@ export async function buildApp({
   await registerMediaPlugin(app, authService, mediaRepo, mediaStorage);
   await registerThemesPlugin(app, authService, themeRepo, mediaRepo);
   await registerBiblePlugin(app, authService, bibleRepo);
-  await registerLivePlugin(app, authService, liveHub);
-  await registerAutomationPlugin(app, authService, liveHub, liveStateRepo, () => ioInstance);
+  await registerLivePlugin(app, authService, liveHub, liveCommands);
+  await registerAutomationPlugin(app, authService, liveCommands);
   await registerBackupPlugin(app, authService, { songRepo, scheduleRepo, themeRepo });
 
   const io = new Server(app.server, {
@@ -148,7 +150,7 @@ export async function buildApp({
   });
   ioInstance = io;
 
-  attachLiveSocketHandlers(io, authService, liveHub, themeRepo, liveStateRepo);
+  attachLiveSocketHandlers(io, authService, liveHub, liveCommands);
 
   app.addHook('onClose', async () => {
     await new Promise<void>((done) => io.close(() => done()));

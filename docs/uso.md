@@ -62,3 +62,7 @@ L'amministratore può esportare e ripristinare un backup JSON dello spazio: comp
 Questo file non include l'intero database, gli account e i file multimediali: per un ripristino completo del servizio occorrono backup PostgreSQL e media gestiti dall'operatore del server. Con il server in modalità memoria i dati non sopravvivono al riavvio.
 
 Per problemi di avvio o aggiornamento, comunicare all'amministratore la versione in uso e l'errore visibile; diagnosi del database e migrazioni sono descritte nella [guida di deploy](deploy-komodo.md).
+
+## Integrazioni e automatismi
+
+Un sistema esterno autorizzato può preparare contenuti e controllare la regia con le [API REST](api.md), senza tenere aperta l'interfaccia operatore. Le uscite devono essere aperte sui rispettivi dispositivi per visualizzare i cambiamenti. Microfono, registrazione audio locale, fullscreen e disposizione delle finestre richiedono ancora interazione e consenso sul dispositivo; questi controlli locali non sono attualmente orchestrabili da REST.

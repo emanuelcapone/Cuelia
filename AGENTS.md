@@ -33,6 +33,13 @@ Leggere [la visione prodotto](docs/visione-prodotto.md) prima di intervenire. Ri
 - Validare gli input e autorizzare i comandi sia REST sia realtime; non inserire segreti nel codice o nei log.
 - Eseguire i controlli pertinenti alle modifiche e documentarne l'esito; non dichiarare eseguiti test non disponibili.
 
+## API-first — requisito per ogni feature
+- Ogni funzionalità applicativa deve poter essere letta e pilotata tramite API REST versionate (`/api/v1`), per integrazioni con sistemi terzi e automatismi, senza aprire la UI o mantenere una connessione Socket.IO.
+- Definire contratto, input/output, errori, autenticazione, permessi e ambito workspace prima dell'interfaccia. Condividere i servizi applicativi tra REST e realtime: WebSocket integra notifiche e sincronizzazione, non può essere l'unico modo di eseguire un'operazione.
+- Una feature non è completa senza copertura REST, test HTTP di successo/errore e autorizzazione, e aggiornamento della [guida API](docs/api.md). Nella PR indicare endpoint e gap colmati; controllare anche le funzioni esistenti toccate dalla modifica.
+- Documentare concorrenza, versioni e retry per i comandi con effetti collaterali; non duplicare logica di dominio nel frontend o creare scorciatoie che aggirino RBAC e isolamento dei workspace.
+- Le capacità del dispositivo (microfono, registrazione locale, fullscreen, posizionamento finestre) richiedono consenso e supporto del browser: documentare questo confine e gli eventuali gap. Una nuova funzione di orchestrazione remota del dispositivo deve includere un contratto REST e un client autorizzato; non dichiararla disponibile finché non implementata.
+
 ## Flusso di sviluppo
 1. Leggere questa guida, la visione prodotto e [la guida operativa](docs/sviluppo.md). Verificare lo stato del repository prima di modificare file.
 2. Partire da `main` aggiornato e lavorare su `feature/<nome>`; usare `fix/<nome>` o `chore/<nome>` per correzioni e manutenzione. Integrare tramite PR verso `main`.

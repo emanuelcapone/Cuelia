@@ -88,7 +88,7 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   // RF-07: Open Bibbia offline tab, import a translation, look up Giovanni 3:16-18 and send Live.
   await page.getByRole('tab', { name: 'Bibbia', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Bibbia offline' })).toBeVisible();
-  await page.getByRole('button', { name: 'Importa Bibbia (JSON/XML)', exact: true }).click();
+  await page.getByRole('button', { name: 'Importa traduzione', exact: true }).click();
   await page.locator('#bible-import-code').fill('RIV');
   await page.locator('#bible-import-name').fill('Riveduta 1927');
   await page.locator('#bible-import-content').fill(
@@ -112,8 +112,8 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
       ],
     }),
   );
-  await page.getByRole('button', { name: 'Importa traduzione', exact: true }).click();
-  await expect(page.getByText('Traduzione importata correttamente.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Importa traduzione', exact: true }).last().click();
+  await expect(page.getByText('Traduzione biblica importata.', { exact: true })).toBeVisible();
   await page
     .getByPlaceholder('Vai al passo (es. Giovanni 3:16-18 o Salmi 23)…')
     .fill('Giovanni 3:16-18');

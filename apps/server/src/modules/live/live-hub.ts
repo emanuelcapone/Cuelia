@@ -1,4 +1,8 @@
 import {
+  COUNTDOWN_FORMATS,
+  COUNTDOWN_POSITIONS,
+  COUNTDOWN_SIZES,
+  COUNTDOWN_STYLES,
   DEFAULT_LIVE_AUTOMATION_STATE,
   DEFAULT_SLIDE_LAYOUT,
   generateScheduleItemSlides,
@@ -11,6 +15,10 @@ import {
   isVideoControlAction,
   matchTranscriptToSlides,
   type ConnectedDisplay,
+  type CountdownFormat,
+  type CountdownPosition,
+  type CountdownSize,
+  type CountdownStyle,
   type LiveAnnouncementState,
   type LiveAutomationState,
   type LiveCommandPayload,
@@ -69,6 +77,27 @@ function sanitizeLayout(raw: unknown): SlideLayoutConfig {
         : DEFAULT_SLIDE_LAYOUT.fontSize,
     uppercase:
       typeof obj.uppercase === 'boolean' ? obj.uppercase : DEFAULT_SLIDE_LAYOUT.uppercase,
+  };
+}
+
+function sanitizeLocalMediaUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(trimmed)
+    ? trimmed
+    : null;
+}
+
+function pickEnum<T extends string>(raw: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof raw === 'string' && (allowed as readonly string[]).includes(raw) ? (raw as T) : fallback;
+}
+
+function sanitizeCountdownAppearance(raw: Record<string, unknown>) {
+  return {
+    position: pickEnum<CountdownPosition>(raw.position, COUNTDOWN_POSITIONS, 'top-right'),
+    size: pickEnum<CountdownSize>(raw.size, COUNTDOWN_SIZES, 'md'),
+    format: pickEnum<CountdownFormat>(raw.format, COUNTDOWN_FORMATS, 'mm_ss'),
+    style: pickEnum<CountdownStyle>(raw.style, COUNTDOWN_STYLES, 'card'),
   };
 }
 
@@ -214,6 +243,7 @@ export function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
               (obj.countdownConfig as Record<string, unknown>).showOnMain !== false,
             showOnStage:
               (obj.countdownConfig as Record<string, unknown>).showOnStage !== false,
+            ...sanitizeCountdownAppearance(obj.countdownConfig as Record<string, unknown>),
           },
         }
       : kind === 'countdown'
@@ -223,6 +253,10 @@ export function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
               label: title,
               showOnMain: true,
               showOnStage: true,
+              position: 'top-right' as const,
+              size: 'md' as const,
+              format: 'mm_ss' as const,
+              style: 'card' as const,
             },
           }
         : {}),
@@ -413,6 +447,10 @@ export class LiveHub {
                   durationSeconds: cleanItem.countdownConfig.durationSeconds,
                   showOnMain: cleanItem.countdownConfig.showOnMain,
                   showOnStage: cleanItem.countdownConfig.showOnStage,
+                  position: cleanItem.countdownConfig.position ?? 'top-right',
+                  size: cleanItem.countdownConfig.size ?? 'md',
+                  format: cleanItem.countdownConfig.format ?? 'mm_ss',
+                  style: cleanItem.countdownConfig.style ?? 'card',
                 },
               }
             : {}),
@@ -520,17 +558,24 @@ export class LiveHub {
       }
 
       case 'set_background_video': {
-        const rawUrl =
-          typeof payload.backgroundVideoUrl === 'string' ? payload.backgroundVideoUrl.trim() : '';
-        const safeVideoUrl =
-          rawUrl &&
-          /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(rawUrl)
-            ? rawUrl
-            : null;
+        const safeVideoUrl = sanitizeLocalMediaUrl(payload.backgroundVideoUrl);
         const nextState: LiveStateSnapshot = {
           ...current,
           version: current.version + 1,
           backgroundVideoUrl: safeVideoUrl,
+          updatedAt: now,
+          updatedByName: input.actorName,
+        };
+        this.states.set(input.workspaceId, nextState);
+        return { ok: true, state: nextState, displays: this.listDisplays(input.workspaceId) };
+      }
+
+      case 'set_logo_image': {
+        const safeLogoUrl = sanitizeLocalMediaUrl(payload.logoImageUrl);
+        const nextState: LiveStateSnapshot = {
+          ...current,
+          version: current.version + 1,
+          logoImageUrl: safeLogoUrl,
           updatedAt: now,
           updatedByName: input.actorName,
         };
@@ -595,6 +640,16 @@ export class LiveHub {
           typeof raw.showOnMain === 'boolean' ? raw.showOnMain : prev.showOnMain;
         const showOnStage =
           typeof raw.showOnStage === 'boolean' ? raw.showOnStage : prev.showOnStage;
+        const appearance = {
+          position: pickEnum<CountdownPosition>(
+            raw.position,
+            COUNTDOWN_POSITIONS,
+            prev.position ?? 'top-right',
+          ),
+          size: pickEnum<CountdownSize>(raw.size, COUNTDOWN_SIZES, prev.size ?? 'md'),
+          format: pickEnum<CountdownFormat>(raw.format, COUNTDOWN_FORMATS, prev.format ?? 'mm_ss'),
+          style: pickEnum<CountdownStyle>(raw.style, COUNTDOWN_STYLES, prev.style ?? 'card'),
+        };
         const requestedDuration =
           typeof raw.durationSeconds === 'number' && Number.isFinite(raw.durationSeconds)
             ? Math.max(5, Math.min(7200, Math.floor(raw.durationSeconds)))
@@ -604,6 +659,7 @@ export class LiveHub {
         if (cmd === 'stop') {
           nextCountdown = {
             ...prev,
+            ...appearance,
             active: false,
             running: false,
             targetIso: null,
@@ -617,6 +673,7 @@ export class LiveHub {
             : prev.remainingSeconds;
           nextCountdown = {
             ...prev,
+            ...appearance,
             active: true,
             running: false,
             label,
@@ -629,6 +686,7 @@ export class LiveHub {
           const remaining = Math.max(1, prev.remainingSeconds || requestedDuration);
           nextCountdown = {
             ...prev,
+            ...appearance,
             active: true,
             running: true,
             label,
@@ -639,6 +697,7 @@ export class LiveHub {
           };
         } else if (cmd === 'reset') {
           nextCountdown = {
+            ...appearance,
             active: true,
             running: false,
             label,
@@ -651,6 +710,7 @@ export class LiveHub {
         } else {
           // 'start'
           nextCountdown = {
+            ...appearance,
             active: true,
             running: true,
             label,

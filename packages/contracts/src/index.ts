@@ -873,11 +873,33 @@ export interface ScheduleSongSnapshot {
   order: string[];
 }
 
+export const COUNTDOWN_POSITIONS = [
+  'top-right',
+  'top-left',
+  'bottom-right',
+  'bottom-left',
+  'center',
+] as const;
+export type CountdownPosition = (typeof COUNTDOWN_POSITIONS)[number];
+
+export const COUNTDOWN_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
+export type CountdownSize = (typeof COUNTDOWN_SIZES)[number];
+
+export const COUNTDOWN_FORMATS = ['mm_ss', 'hh_mm_ss', 'minutes_only'] as const;
+export type CountdownFormat = (typeof COUNTDOWN_FORMATS)[number];
+
+export const COUNTDOWN_STYLES = ['card', 'minimal', 'pill', 'banner'] as const;
+export type CountdownStyle = (typeof COUNTDOWN_STYLES)[number];
+
 export interface ScheduleCountdownConfig {
   durationSeconds: number;
   label: string;
   showOnMain: boolean;
   showOnStage: boolean;
+  position?: CountdownPosition;
+  size?: CountdownSize;
+  format?: CountdownFormat;
+  style?: CountdownStyle;
 }
 
 export interface ScheduleItem {
@@ -998,6 +1020,10 @@ export function countdownToScheduleItem(input: {
   label?: string;
   showOnMain?: boolean;
   showOnStage?: boolean;
+  position?: CountdownPosition;
+  size?: CountdownSize;
+  format?: CountdownFormat;
+  style?: CountdownStyle;
 }): ScheduleItem {
   const durationSeconds = Math.max(10, Math.min(7200, Math.floor(input.durationSeconds || 300)));
   const label = (input.label ?? '').trim().slice(0, 120);
@@ -1019,6 +1045,10 @@ export function countdownToScheduleItem(input: {
       label,
       showOnMain: input.showOnMain ?? true,
       showOnStage: input.showOnStage ?? true,
+      position: input.position ?? 'top-right',
+      size: input.size ?? 'md',
+      format: input.format ?? 'mm_ss',
+      style: input.style ?? 'card',
     },
   };
 }
@@ -1195,6 +1225,10 @@ export interface LiveCountdownState {
   durationSeconds: number;
   showOnMain: boolean;
   showOnStage: boolean;
+  position?: CountdownPosition;
+  size?: CountdownSize;
+  format?: CountdownFormat;
+  style?: CountdownStyle;
 }
 
 export interface LiveAnnouncementState {
@@ -1446,6 +1480,7 @@ export interface LiveStateSnapshot {
   showSubtitles?: boolean;
   outputMode: LiveOutputMode;
   logoTitle: string;
+  logoImageUrl?: string | null;
   stageMessage: string;
   updatedAt: string;
   updatedByName: string;
@@ -1459,6 +1494,7 @@ export type LiveCommandAction =
   | 'set_mode'
   | 'set_theme'
   | 'set_background_video'
+  | 'set_logo_image'
   | 'control_video'
   | 'set_countdown'
   | 'set_announcement'
@@ -1479,6 +1515,7 @@ export interface LiveCommandPayload {
   outputMode?: LiveOutputMode;
   themeId?: string | null;
   backgroundVideoUrl?: string | null;
+  logoImageUrl?: string | null;
   videoControl?: VideoControlAction;
   countdown?: {
     command?: CountdownCommandAction;
@@ -1486,6 +1523,10 @@ export interface LiveCommandPayload {
     durationSeconds?: number;
     showOnMain?: boolean;
     showOnStage?: boolean;
+    position?: CountdownPosition;
+    size?: CountdownSize;
+    format?: CountdownFormat;
+    style?: CountdownStyle;
   };
   announcement?: {
     active?: boolean;

@@ -582,6 +582,14 @@ export interface Messages {
   bibleFavoriteToggleLabel: string;
   songImportBatchSelected: string;
   songImportBatchClear: string;
+  bibleRenameButton: string;
+  bibleRenameSave: string;
+  bibleRenameCancel: string;
+  bibleRenamedFeedback: string;
+  bibleImportMultipleLoaded: string;
+  bibleSwitchProjectionLabel: string;
+  liveUploadMediaButton: string;
+  liveUploadingMedia: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -605,7 +613,7 @@ export const messages: Record<Locale, Messages> = {
     navSongs: 'Libreria canti',
     navSchedules: 'Scalette e slide',
     navBible: 'Bibbia',
-    navMedia: 'Immagini',
+    navMedia: 'Media',
     navThemes: 'Temi',
     navAdmin: 'Spazio e sicurezza',
     bootstrapTitle: 'Configurazione iniziale amministratore',
@@ -1054,12 +1062,12 @@ export const messages: Record<Locale, Messages> = {
     bibleImportSuccess: 'Traduzione biblica importata.',
     bibleImportError: 'Impossibile importare la traduzione. Controlla il formato del file.',
     bibleDeleteTranslation: 'Elimina traduzione',
-    mediaHeading: 'Libreria immagini e video',
+    mediaHeading: 'Libreria media',
     mediaSearchPlaceholder: 'Filtra immagini o video per titolo o tag…',
     mediaUploadHeading: 'Carica immagine o video di sfondo (PNG, JPG, WebP, GIF, MP4, WebM · max 24 MB)',
     mediaTitleLabel: 'Titolo',
     mediaTitlePlaceholder: 'Es. Sfondo video adorazione',
-    mediaFileLabel: 'File immagine o video',
+    mediaFileLabel: 'File (PNG, JPG, WebP, GIF, MP4, WebM, PDF, PPT/PPTX/PPSX/ODP)',
     mediaFitLabel: 'Adattamento schermo',
     mediaFitModes: {
       contain: 'Contieni (intera senza tagli)',
@@ -1233,10 +1241,10 @@ export const messages: Record<Locale, Messages> = {
     liveOrderOfServiceHeading: 'Scaletta del culto',
     liveLibraryTabSongs: 'Canti',
     liveLibraryTabBible: 'Bibbia',
-    liveLibraryTabImages: 'Immagini',
+    liveLibraryTabImages: 'Media',
     liveQuickBiblePlaceholder: 'Passo (es. Giovanni 3:16-18)…',
     liveQuickBibleLookup: 'Apri',
-    liveQuickImagesPlaceholder: 'Cerca immagini, video o PDF…',
+    liveQuickImagesPlaceholder: 'Cerca immagini, video, PDF o PowerPoint…',
     liveQuickImagesEmpty: 'Nessun file media disponibile.',
     liveQuickAddToSchedule: '+ Scaletta',
     liveQuickAddedFeedback: 'Aggiunto alla scaletta.',
@@ -1253,6 +1261,14 @@ export const messages: Record<Locale, Messages> = {
     bibleFavoriteToggleLabel: 'Versione Bibbia favorita',
     songImportBatchSelected: 'file pronti per importazione multipla (titolo dal nome file):',
     songImportBatchClear: 'Rimuovi file',
+    bibleRenameButton: 'Rinomina',
+    bibleRenameSave: 'Salva',
+    bibleRenameCancel: 'Annulla',
+    bibleRenamedFeedback: 'Versione della Bibbia aggiornata.',
+    bibleImportMultipleLoaded: 'file Bibbia selezionati:',
+    bibleSwitchProjectionLabel: 'Traduzione',
+    liveUploadMediaButton: '+ Carica file',
+    liveUploadingMedia: 'Caricamento…',
   },
   en: {
     title: 'Cuelia',
@@ -1274,7 +1290,7 @@ export const messages: Record<Locale, Messages> = {
     navSongs: 'Song library',
     navSchedules: 'Schedules & slides',
     navBible: 'Bible',
-    navMedia: 'Images',
+    navMedia: 'Media',
     navThemes: 'Themes',
     navAdmin: 'Workspace & security',
     bootstrapTitle: 'Initial administrator setup',
@@ -1723,12 +1739,12 @@ export const messages: Record<Locale, Messages> = {
     bibleImportSuccess: 'Bible translation imported.',
     bibleImportError: 'Unable to import translation. Check the file format.',
     bibleDeleteTranslation: 'Delete translation',
-    mediaHeading: 'Image & video library',
+    mediaHeading: 'Media library',
     mediaSearchPlaceholder: 'Filter images or videos by title or tag…',
     mediaUploadHeading: 'Upload image or background video (PNG, JPG, WebP, GIF, MP4, WebM · max 24 MB)',
     mediaTitleLabel: 'Title',
     mediaTitlePlaceholder: 'e.g. Sunday worship video loop',
-    mediaFileLabel: 'Image or video file',
+    mediaFileLabel: 'File (PNG, JPG, WebP, GIF, MP4, WebM, PDF, PPT/PPTX/PPSX/ODP)',
     mediaFitLabel: 'Screen fit',
     mediaFitModes: {
       contain: 'Contain (full media, no crop)',
@@ -1902,10 +1918,10 @@ export const messages: Record<Locale, Messages> = {
     liveOrderOfServiceHeading: 'Order of Service',
     liveLibraryTabSongs: 'Songs',
     liveLibraryTabBible: 'Bibles',
-    liveLibraryTabImages: 'Images',
+    liveLibraryTabImages: 'Media',
     liveQuickBiblePlaceholder: 'Passage (e.g. Giovanni 3:16-18)…',
     liveQuickBibleLookup: 'Open',
-    liveQuickImagesPlaceholder: 'Search images, videos, or PDFs…',
+    liveQuickImagesPlaceholder: 'Search images, videos, PDF, or PowerPoint…',
     liveQuickImagesEmpty: 'No media files available.',
     liveQuickAddToSchedule: '+ Schedule',
     liveQuickAddedFeedback: 'Added to schedule.',
@@ -1922,6 +1938,14 @@ export const messages: Record<Locale, Messages> = {
     bibleFavoriteToggleLabel: 'Favorite Bible version',
     songImportBatchSelected: 'files ready for batch import (title from filename):',
     songImportBatchClear: 'Clear files',
+    bibleRenameButton: 'Rename',
+    bibleRenameSave: 'Save',
+    bibleRenameCancel: 'Cancel',
+    bibleRenamedFeedback: 'Bible version updated.',
+    bibleImportMultipleLoaded: 'Bible files selected:',
+    bibleSwitchProjectionLabel: 'Translation',
+    liveUploadMediaButton: '+ Upload file',
+    liveUploadingMedia: 'Uploading…',
   },
 };
 

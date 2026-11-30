@@ -280,4 +280,50 @@ it('projects countdown schedule items on go_live and imports full-format Bibles 
   ]);
   expect((await app.inject({ method: 'POST', url: '/api/v1/songs/import-batch', payload: { files: [] } })).statusCode).toBe(401);
   expect((await app.inject({ method: 'POST', url: '/api/v1/songs/import-batch', headers, payload: { files: [] } })).statusCode).toBe(400);
+
+  const webId = (osisMilestoneImport.json().translation as { id: string }).id;
+  const renameBibleRes = await app.inject({
+    method: 'PATCH',
+    url: `/api/v1/bible/translations/${webId}`,
+    headers,
+    payload: { name: 'World English Bible Updated', code: 'WEBU', language: 'en' },
+  });
+  expect(renameBibleRes.statusCode).toBe(200);
+  expect(renameBibleRes.json().translation.name).toBe('World English Bible Updated');
+  expect(renameBibleRes.json().translation.code).toBe('WEBU');
+
+  // Upload PowerPoint (.pptx ZIP magic + ppt/slides/slide1.xml) and legacy .ppt (OLE2 magic)
+  const pptxBytes = Buffer.concat([
+    Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+    Buffer.from('ppt/slides/slide1.xml ppt/slides/slide2.xml'),
+  ]);
+  const pptxRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/media',
+    headers,
+    payload: {
+      title: 'Annunci Domenica',
+      fileName: 'annunci.pptx',
+      dataBase64: pptxBytes.toString('base64'),
+    },
+  });
+  expect(pptxRes.statusCode).toBe(201);
+  expect(pptxRes.json().asset.mimeType).toBe(
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  );
+  expect(pptxRes.json().asset.width).toBe(2);
+
+  const pptBytes = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00, 0x00, 0x00]);
+  const pptRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/media',
+    headers,
+    payload: {
+      title: 'Presentazione Legacy',
+      fileName: 'legacy.ppt',
+      dataBase64: pptBytes.toString('base64'),
+    },
+  });
+  expect(pptRes.statusCode).toBe(201);
+  expect(pptRes.json().asset.mimeType).toBe('application/vnd.ms-powerpoint');
 });

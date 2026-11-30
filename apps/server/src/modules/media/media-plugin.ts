@@ -119,11 +119,13 @@ export async function registerMediaPlugin(
         });
       }
 
-      const inspected = inspectMediaBuffer(bytes);
+      const rawFileName = typeof request.body?.fileName === 'string' ? request.body.fileName : '';
+      const inspected = inspectMediaBuffer(bytes, rawFileName);
       if (!inspected) {
         return reply.code(400).send({
           error: 'UNSUPPORTED_IMAGE_FORMAT',
-          message: 'Only PNG, JPEG, WebP, GIF images and MP4, WebM videos are supported.',
+          message:
+            'Only PNG, JPEG, WebP, GIF images, MP4, WebM videos, PDF and PowerPoint/ODP presentations are supported.',
         });
       }
 

@@ -23,11 +23,28 @@ export interface InspectedMedia {
     | 'image/gif'
     | 'video/mp4'
     | 'video/webm'
-    | 'application/pdf';
-  extension: 'png' | 'jpg' | 'webp' | 'gif' | 'mp4' | 'webm' | 'pdf';
+    | 'application/pdf'
+    | 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    | 'application/vnd.openxmlformats-officedocument.presentationml.slideshow'
+    | 'application/vnd.ms-powerpoint'
+    | 'application/vnd.oasis.opendocument.presentation';
+  extension: 'png' | 'jpg' | 'webp' | 'gif' | 'mp4' | 'webm' | 'pdf' | 'pptx' | 'ppsx' | 'ppt' | 'pps' | 'odp';
   width: number;
   height: number;
   isVideo: boolean;
+}
+
+function estimatePptxSlideCount(bytes: Uint8Array): number {
+  try {
+    const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
+    const matches = text.match(/ppt\/slides\/slide\d+\.xml/g);
+    if (matches && matches.length > 0) {
+      return Math.max(1, Math.min(200, new Set(matches).size));
+    }
+  } catch {
+    // Fallback to 1 slide if scanning fails.
+  }
+  return 1;
 }
 
 function estimatePdfPageCount(bytes: Uint8Array): number {
@@ -126,7 +143,7 @@ export function inspectImageBuffer(bytes: Uint8Array): InspectedImage | null {
  * Inspects raw binary magic bytes to verify genuine raster images (PNG, JPEG, GIF, WebP)
  * or loopable projection videos (MP4 ISO BMFF `ftyp`, WebM EBML `\x1A\x45\xDF\xA3`).
  */
-export function inspectMediaBuffer(bytes: Uint8Array): InspectedMedia | null {
+export function inspectMediaBuffer(bytes: Uint8Array, fileName = ''): InspectedMedia | null {
   if (bytes.length < 12 || bytes.length > MAX_MEDIA_BYTES) {
     return null;
   }
@@ -183,6 +200,67 @@ export function inspectMediaBuffer(bytes: Uint8Array): InspectedMedia | null {
       mimeType: 'application/pdf',
       extension: 'pdf',
       width: estimatePdfPageCount(bytes),
+      height: 0,
+      isVideo: false,
+    };
+  }
+
+  const lowerName = fileName.trim().toLowerCase();
+
+  // OOXML / OpenDocument presentations (ZIP container: PK\x03\x04)
+  if (
+    bytes.length <= MAX_VIDEO_BYTES &&
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    bytes[2] === 0x03 &&
+    bytes[3] === 0x04
+  ) {
+    if (lowerName.endsWith('.pptx')) {
+      return {
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        extension: 'pptx',
+        width: estimatePptxSlideCount(bytes),
+        height: 0,
+        isVideo: false,
+      };
+    }
+    if (lowerName.endsWith('.ppsx')) {
+      return {
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+        extension: 'ppsx',
+        width: estimatePptxSlideCount(bytes),
+        height: 0,
+        isVideo: false,
+      };
+    }
+    if (lowerName.endsWith('.odp')) {
+      return {
+        mimeType: 'application/vnd.oasis.opendocument.presentation',
+        extension: 'odp',
+        width: 1,
+        height: 0,
+        isVideo: false,
+      };
+    }
+  }
+
+  // Legacy binary PowerPoint (.ppt, .pps): OLE2 Compound File (D0 CF 11 E0 A1 B1 1A E1)
+  if (
+    bytes.length <= MAX_VIDEO_BYTES &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1 &&
+    (lowerName.endsWith('.ppt') || lowerName.endsWith('.pps'))
+  ) {
+    return {
+      mimeType: 'application/vnd.ms-powerpoint',
+      extension: lowerName.endsWith('.pps') ? 'pps' : 'ppt',
+      width: 1,
       height: 0,
       isVideo: false,
     };

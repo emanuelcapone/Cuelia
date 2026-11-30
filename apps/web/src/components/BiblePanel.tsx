@@ -20,6 +20,7 @@ import {
   listBibleBooks,
   listBibleTranslations,
   searchBibleVerses,
+  updateBibleTranslation,
 } from '../lib/bible-api';
 import { listSchedules, updateSchedule } from '../lib/schedules-api';
 import { getFavoriteBibleId, setFavoriteBibleId } from '../lib/favorites';
@@ -73,7 +74,16 @@ export function BiblePanel({
   const [importFileMeta, setImportFileMeta] = useState<{ name: string; sizeBytes: number } | null>(
     null,
   );
+  const [importBatchFiles, setImportBatchFiles] = useState<
+    Array<{ filename: string; content: string; sizeBytes: number }>
+  >([]);
   const [importing, setImporting] = useState(false);
+
+  const [editingTranslation, setEditingTranslation] = useState(false);
+  const [editCode, setEditCode] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editLang, setEditLang] = useState('it');
+  const [savingRename, setSavingRename] = useState(false);
 
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
@@ -306,47 +316,84 @@ export function BiblePanel({
   }
 
   async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    setImportFileContent(text);
-    setImportFileMeta({ name: file.name, sizeBytes: file.size });
-    const baseName = file.name.replace(/\.[^.]+$/, '');
-    if (!importName) {
-      setImportName(baseName);
-    }
-    if (!importCode) {
-      setImportCode(
-        baseName
-          .toUpperCase()
-          .replace(/[^A-Z0-9_-]/g, '')
-          .slice(0, 10),
-      );
+    const fileList = event.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    const loaded = await Promise.all(
+      files.map(async (file) => ({
+        filename: file.name,
+        content: await file.text(),
+        sizeBytes: file.size,
+      })),
+    );
+    setImportBatchFiles(loaded);
+    const first = loaded[0]!;
+    setImportFileContent(first.content);
+    setImportFileMeta({ name: first.filename, sizeBytes: first.sizeBytes });
+    if (loaded.length === 1) {
+      const baseName = first.filename.replace(/\.[^.]+$/, '');
+      if (!importName) {
+        setImportName(baseName);
+      }
+      if (!importCode) {
+        setImportCode(
+          baseName
+            .toUpperCase()
+            .replace(/[^A-Z0-9_-]/g, '')
+            .slice(0, 10),
+        );
+      }
     }
   }
 
   async function handleImportSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const effectiveContent = importFileContent || importContent;
-    if (!canWrite || !effectiveContent.trim()) return;
+    if (!canWrite) return;
     setImporting(true);
     setFeedback(null);
     try {
-      const created = await importBibleTranslation({
-        workspaceId,
-        format: importFormat,
-        content: effectiveContent,
-        code: importCode.trim() || undefined,
-        name: importName.trim() || undefined,
-        language: importLang.trim() || 'it',
-      });
+      let lastCreated: BibleTranslationSummary | null = null;
+      if (importBatchFiles.length > 1) {
+        for (const file of importBatchFiles) {
+          const baseName = file.filename.replace(/\.[^.]+$/, '');
+          const derivedCode = baseName
+            .toUpperCase()
+            .replace(/[^A-Z0-9_-]/g, '')
+            .slice(0, 10);
+          lastCreated = await importBibleTranslation({
+            workspaceId,
+            format: importFormat,
+            content: file.content,
+            code: derivedCode || undefined,
+            name: baseName || undefined,
+            language: importLang.trim() || 'it',
+          });
+        }
+      } else {
+        const effectiveContent = importFileContent || importContent;
+        if (!effectiveContent.trim()) {
+          setImporting(false);
+          return;
+        }
+        lastCreated = await importBibleTranslation({
+          workspaceId,
+          format: importFormat,
+          content: effectiveContent,
+          code: importCode.trim() || undefined,
+          name: importName.trim() || undefined,
+          language: importLang.trim() || 'it',
+        });
+      }
       const trList = await listBibleTranslations(workspaceId);
       setTranslations(trList);
-      setSelectedTranslationId(created.id);
+      if (lastCreated) {
+        setSelectedTranslationId(lastCreated.id);
+      }
       setShowImport(false);
       setImportContent('');
       setImportFileContent('');
       setImportFileMeta(null);
+      setImportBatchFiles([]);
       setImportCode('');
       setImportName('');
       setFeedback({ kind: 'ok', text: t.bibleImportSuccess });
@@ -354,6 +401,27 @@ export function BiblePanel({
       setFeedback({ kind: 'error', text: t.bibleImportError });
     } finally {
       setImporting(false);
+    }
+  }
+
+  async function handleSaveRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!currentTranslation || !canWrite) return;
+    setSavingRename(true);
+    setFeedback(null);
+    try {
+      const updated = await updateBibleTranslation(currentTranslation.id, {
+        name: editName.trim(),
+        code: editCode.trim(),
+        language: editLang.trim(),
+      });
+      setTranslations((prev) => prev.map((tr) => (tr.id === updated.id ? updated : tr)));
+      setEditingTranslation(false);
+      setFeedback({ kind: 'ok', text: t.bibleRenamedFeedback });
+    } catch {
+      setFeedback({ kind: 'error', text: t.genericError });
+    } finally {
+      setSavingRename(false);
     }
   }
 
@@ -395,13 +463,16 @@ export function BiblePanel({
             <select
               aria-label={t.bibleTranslationLabel}
               value={selectedTranslationId}
-              onChange={(e) => setSelectedTranslationId(e.target.value)}
+              onChange={(e) => {
+                setSelectedTranslationId(e.target.value);
+                setEditingTranslation(false);
+              }}
               className="rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-sm dark:border-slate-700"
             >
               {translations.map((tr) => (
                 <option key={tr.id} value={tr.id}>
                   {favoriteBibleId === tr.id ? '★ ' : ''}
-                  {tr.code} — {tr.name} [{tr.language.toUpperCase()}] ({tr.isBuiltIn ? t.bibleBuiltInTag : t.bibleCustomTag})
+                  {tr.code} — {tr.name} [{tr.language.toUpperCase()}]
                 </option>
               ))}
             </select>
@@ -442,14 +513,28 @@ export function BiblePanel({
                   ))}
               </select>
             )}
-            {canWrite && currentTranslation && !currentTranslation.isBuiltIn && (
-              <button
-                type="button"
-                onClick={() => void handleDeleteCustomTranslation()}
-                className="rounded-md border border-red-400/50 px-2.5 py-1 text-xs text-red-700 hover:bg-red-500/10 dark:text-red-300"
-              >
-                {t.bibleDeleteTranslation}
-              </button>
+            {canWrite && currentTranslation && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditCode(currentTranslation.code);
+                    setEditName(currentTranslation.name);
+                    setEditLang(currentTranslation.language);
+                    setEditingTranslation((v) => !v);
+                  }}
+                  className="rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {t.bibleRenameButton}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteCustomTranslation()}
+                  className="rounded-md border border-red-400/50 px-2.5 py-1 text-xs text-red-700 hover:bg-red-500/10 dark:text-red-300"
+                >
+                  {t.bibleDeleteTranslation}
+                </button>
+              </>
             )}
           </div>
 
@@ -463,6 +548,68 @@ export function BiblePanel({
             </button>
           )}
         </div>
+
+        {/* Optional Rename Form */}
+        {editingTranslation && canWrite && currentTranslation && (
+          <form
+            onSubmit={(e) => void handleSaveRename(e)}
+            className="flex flex-wrap items-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800"
+          >
+            <div className="space-y-1">
+              <label htmlFor="bible-rename-code" className="block text-xs font-medium">
+                {t.bibleImportCodeLabel}
+              </label>
+              <input
+                id="bible-rename-code"
+                type="text"
+                required
+                value={editCode}
+                onChange={(e) => setEditCode(e.target.value)}
+                className="w-28 rounded-md border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+              />
+            </div>
+            <div className="min-w-[180px] flex-1 space-y-1">
+              <label htmlFor="bible-rename-name" className="block text-xs font-medium">
+                {t.bibleImportNameLabel}
+              </label>
+              <input
+                id="bible-rename-name"
+                type="text"
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="bible-rename-lang" className="block text-xs font-medium">
+                {t.bibleImportLanguageLabel}
+              </label>
+              <input
+                id="bible-rename-lang"
+                type="text"
+                required
+                value={editLang}
+                onChange={(e) => setEditLang(e.target.value)}
+                className="w-20 rounded-md border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingRename}
+              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-500 dark:text-slate-950"
+            >
+              {t.bibleRenameSave}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingTranslation(false)}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              {t.bibleRenameCancel}
+            </button>
+          </form>
+        )}
 
         {/* Optional Import Drawer */}
         {showImport && canWrite && (
@@ -534,11 +681,28 @@ export function BiblePanel({
                 <input
                   id="bible-import-file"
                   type="file"
+                  multiple
                   accept=".json,.xml,.osis,.zefania"
                   onChange={(e) => void handleImportFile(e)}
                   className="text-xs"
                 />
-                {importFileMeta && (
+                {importBatchFiles.length > 1 ? (
+                  <span className="inline-flex items-center gap-2 rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-800 dark:text-sky-300">
+                    {importBatchFiles.length} {t.bibleImportMultipleLoaded}{' '}
+                    {importBatchFiles.map((f) => f.filename).join(', ')}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportFileContent('');
+                        setImportFileMeta(null);
+                        setImportBatchFiles([]);
+                      }}
+                      className="underline hover:no-underline"
+                    >
+                      {t.bibleImportClearFile}
+                    </button>
+                  </span>
+                ) : importFileMeta ? (
                   <span className="inline-flex items-center gap-2 rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-800 dark:text-sky-300">
                     {t.bibleImportLoadedFile} {importFileMeta.name} (
                     {(importFileMeta.sizeBytes / (1024 * 1024)).toFixed(2)} MB)
@@ -547,13 +711,14 @@ export function BiblePanel({
                       onClick={() => {
                         setImportFileContent('');
                         setImportFileMeta(null);
+                        setImportBatchFiles([]);
                       }}
                       className="underline hover:no-underline"
                     >
                       {t.bibleImportClearFile}
                     </button>
                   </span>
-                )}
+                ) : null}
               </div>
             </div>
             {!importFileMeta && (

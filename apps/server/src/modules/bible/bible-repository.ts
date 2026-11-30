@@ -3,7 +3,7 @@ import { desc, eq } from 'drizzle-orm';
 import type { BibleTranslationSummary } from '../../../../../packages/contracts/src/index.js';
 import type { CueliaDatabase } from '../../db/client.js';
 import { bibleTranslation, type StoredBibleBook } from '../../db/schema.js';
-import { BUILT_IN_BIBLES, type FullBibleTranslation } from './built-in-bibles.js';
+import { type FullBibleTranslation } from './built-in-bibles.js';
 
 export interface BibleRepository {
   listTranslations(workspaceId: string): Promise<BibleTranslationSummary[]>;
@@ -16,6 +16,11 @@ export interface BibleRepository {
     language: string;
     books: StoredBibleBook[];
   }): Promise<BibleTranslationSummary>;
+  updateCustom(
+    id: string,
+    accessibleWorkspaceIds: string[],
+    patch: { code?: string; name?: string; language?: string },
+  ): Promise<BibleTranslationSummary | null>;
   deleteCustom(id: string, accessibleWorkspaceIds: string[]): Promise<boolean>;
 }
 
@@ -60,19 +65,16 @@ class MemoryBibleRepository implements BibleRepository {
   private readonly custom = new Map<string, FullBibleTranslation>();
 
   async listTranslations(workspaceId: string): Promise<BibleTranslationSummary[]> {
-    const customList = [...this.custom.values()]
+    return [...this.custom.values()]
       .filter((t) => t.workspaceId === workspaceId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map(toSummary);
-    return [...BUILT_IN_BIBLES.map(toSummary), ...customList];
   }
 
   async findTranslation(
     id: string,
     accessibleWorkspaceIds: string[],
   ): Promise<FullBibleTranslation | null> {
-    const builtIn = BUILT_IN_BIBLES.find((b) => b.id === id);
-    if (builtIn) return builtIn;
     const found = this.custom.get(id);
     if (!found || !found.workspaceId || !accessibleWorkspaceIds.includes(found.workspaceId)) {
       return null;
@@ -102,6 +104,25 @@ class MemoryBibleRepository implements BibleRepository {
     return toSummary(created);
   }
 
+  async updateCustom(
+    id: string,
+    accessibleWorkspaceIds: string[],
+    patch: { code?: string; name?: string; language?: string },
+  ): Promise<BibleTranslationSummary | null> {
+    const found = this.custom.get(id);
+    if (!found || !found.workspaceId || !accessibleWorkspaceIds.includes(found.workspaceId)) {
+      return null;
+    }
+    const updated: FullBibleTranslation = {
+      ...found,
+      ...(patch.code !== undefined ? { code: patch.code } : {}),
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.language !== undefined ? { language: patch.language } : {}),
+    };
+    this.custom.set(id, updated);
+    return toSummary(updated);
+  }
+
   async deleteCustom(id: string, accessibleWorkspaceIds: string[]): Promise<boolean> {
     const found = this.custom.get(id);
     if (!found || !found.workspaceId || !accessibleWorkspaceIds.includes(found.workspaceId)) {
@@ -120,15 +141,13 @@ class DrizzleBibleRepository implements BibleRepository {
       .from(bibleTranslation)
       .where(eq(bibleTranslation.workspaceId, workspaceId))
       .orderBy(desc(bibleTranslation.createdAt));
-    return [...BUILT_IN_BIBLES.map(toSummary), ...rows.map((r) => toSummary(mapRow(r)))];
+    return rows.map((r) => toSummary(mapRow(r)));
   }
 
   async findTranslation(
     id: string,
     accessibleWorkspaceIds: string[],
   ): Promise<FullBibleTranslation | null> {
-    const builtIn = BUILT_IN_BIBLES.find((b) => b.id === id);
-    if (builtIn) return builtIn;
     const [row] = await this.db
       .select()
       .from(bibleTranslation)
@@ -165,6 +184,32 @@ class DrizzleBibleRepository implements BibleRepository {
       })
       .returning();
     return toSummary(mapRow(inserted!));
+  }
+
+  async updateCustom(
+    id: string,
+    accessibleWorkspaceIds: string[],
+    patch: { code?: string; name?: string; language?: string },
+  ): Promise<BibleTranslationSummary | null> {
+    const [row] = await this.db
+      .select()
+      .from(bibleTranslation)
+      .where(eq(bibleTranslation.id, id))
+      .limit(1);
+    if (!row || !accessibleWorkspaceIds.includes(row.workspaceId)) {
+      return null;
+    }
+    const [updated] = await this.db
+      .update(bibleTranslation)
+      .set({
+        ...(patch.code !== undefined ? { code: patch.code } : {}),
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.language !== undefined ? { language: patch.language } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(bibleTranslation.id, id))
+      .returning();
+    return updated ? toSummary(mapRow(updated)) : null;
   }
 
   async deleteCustom(id: string, accessibleWorkspaceIds: string[]): Promise<boolean> {

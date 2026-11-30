@@ -485,6 +485,18 @@ export function isPdfMimeType(mimeType: string | null | undefined): boolean {
   return typeof mimeType === 'string' && mimeType.toLowerCase() === 'application/pdf';
 }
 
+const PRESENTATION_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+  'application/vnd.oasis.opendocument.presentation',
+]);
+
+export function isPresentationMimeType(mimeType: string | null | undefined): boolean {
+  return typeof mimeType === 'string' && PRESENTATION_MIME_TYPES.has(mimeType.toLowerCase());
+}
+
 export interface ThemeOutputStyle {
   backgroundType: ThemeBackgroundType;
   backgroundColor: string;
@@ -1103,7 +1115,7 @@ export function mediaAssetToScheduleItem(
       imageFit: asset.fitMode,
     };
   }
-  if (isPdfMimeType(asset.mimeType)) {
+  if (isPresentationMimeType(asset.mimeType)) {
     const detectedPages = asset.width > 0 ? asset.width : 1;
     const pageCount = Math.max(
       1,

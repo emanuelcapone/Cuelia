@@ -21,9 +21,9 @@ In **Spazio e sicurezza (Workspace & security)** l'amministratore gestisce utent
 ## Preparare l'evento
 
 1. In **Libreria canti (Song library)** creare o importare i canti. Verificare titolo, sezioni, testo, lingua e ordine di esecuzione; controllare l'anteprima dopo le modifiche.
-2. In **Immagini (Images)** caricare i media necessari e verificarne il risultato. La disponibilità dei file sul server è necessaria per mostrarli sui display.
+2. In **Media** caricare immagini, video, PDF o presentazioni PowerPoint (`.ppt`, `.pptx`, `.pps`, `.ppsx`, `.odp`) e verificarne il risultato (è possibile caricare file anche direttamente dalla tab **Media** nella **Regia live**).
 3. In **Temi (Themes)** preparare font, colori, sfondi e impaginazione.
-4. In **Bibbia (Bible)** selezionare una traduzione e cercare il passo desiderato. Verificare testo e riferimento prima di proiettare: i dati preinstallati sono un insieme di esempio, non un catalogo completo di ogni traduzione.
+4. In **Bibbia (Bible)** importare una o più traduzioni (JSON, Zefania XML o OSIS XML), rinominarle se necessario e impostare l'eventuale versione favorita (`★`). Durante la proiezione è possibile cambiare traduzione direttamente da Preview o Live.
 5. In **Scalette e slide (Schedules & slides)** creare la scaletta dell'evento, aggiungere gli elementi, riordinarli e salvarla. Verificare l'impaginazione e i contenuti prima del live.
 
 ## Collegare i display

@@ -39,6 +39,8 @@ Aprire le uscite dai pulsanti della **Regia live (Live control)**: gli URL inclu
 
 Posizionare la finestra sul monitor desiderato e attivare lo schermo intero. La gestione automatica dei monitor dipende dal browser: i link restano utilizzabili con posizionamento manuale. Verificare dalla regia i display collegati e il profilo assegnato.
 
+Per aprire **Telecomando** o uno dei monitor direttamente da telefono o iPad, usare il pulsante **QR Code (Telefono / iPad)** nella sezione display della **Regia live** (oppure **QR Code** nell'intestazione del **Telecomando**): se la regia è aperta su `localhost`, è possibile selezionare uno degli indirizzi IP LAN rilevati o inserire l'URL raggiungibile in rete prima di inquadrare il codice.
+
 ## Gestire la proiezione
 
 1. Aprire **Regia live (Live control)** e caricare l'elemento in anteprima.

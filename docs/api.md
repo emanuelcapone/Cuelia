@@ -70,7 +70,7 @@ I comandi non hanno chiavi di idempotenza. Dopo un timeout leggere lo stato prim
 | --- | --- |
 | Sessione, utenti, ruoli, preferenze | `/auth/sign-in`, `/me`, `/me/preferences`, `/users` e relative operazioni |
 | Spazi, configurazione, condivisioni | `/workspaces`, `/workspaces/:workspaceId/config`, `/workspaces/sharing` |
-| Canti, import, duplicazione, archivio | `/songs`, `/songs/import`, `/songs/:id/duplicate`, `/songs/:id/archive` |
+| Canti, import, duplicazione, archivio | `/songs`, `/songs/import`, `/songs/import-batch`, `/songs/:id/duplicate`, `/songs/:id/archive` |
 | Scalette e relativo ordine/elementi | `/schedules`, PATCH `/schedules/:id`, duplicazione e archivio |
 | Temi e tema predefinito | `/themes`, `/themes/:id`, `/themes/:id/default` |
 | Media e file | `/media`, `/media/:id`, `/media/:id/file` |

@@ -2,7 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import type { SongImportFormat } from '../../../../../packages/contracts/src/index.js';
 import type { AuthService } from '../auth/auth-service.js';
 import { createAuthGuards } from '../auth/auth-plugin.js';
-import { parseImportedSongs, validateSongInput } from './song-parser.js';
+import {
+  deriveSongTitleFromFilename,
+  parseImportedSongs,
+  validateSongInput,
+} from './song-parser.js';
 import type { SongRepository } from './song-repository.js';
 
 const VALID_IMPORT_FORMATS = new Set<SongImportFormat>([
@@ -223,8 +227,14 @@ export async function registerSongsPlugin(
           ? (body.format as SongImportFormat)
           : 'auto';
       const content = typeof body.content === 'string' ? body.content : '';
+      const defaultTitle =
+        typeof body.defaultTitle === 'string'
+          ? body.defaultTitle.trim()
+          : typeof body.filename === 'string'
+            ? deriveSongTitleFromFilename(body.filename)
+            : undefined;
 
-      const parsed = parseImportedSongs(content, rawFormat);
+      const parsed = parseImportedSongs(content, rawFormat, defaultTitle);
       if (!parsed.ok) {
         return reply.code(400).send({ error: 'IMPORT_FAILED', message: parsed.message });
       }
@@ -240,6 +250,71 @@ export async function registerSongsPlugin(
       }
 
       return reply.code(201).send({ importedCount: imported.length, songs: imported });
+    },
+  );
+
+  app.post(
+    '/api/v1/songs/import-batch',
+    { preHandler: [requirePermission('library:write')] },
+    async (request, reply) => {
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const workspaceId = await resolveAuthorizedWorkspace(
+        request.cueliaSession!.user.workspaceId,
+        typeof body.workspaceId === 'string' ? body.workspaceId : undefined,
+      );
+      if (!workspaceId) {
+        return reply.code(403).send({ error: 'FORBIDDEN_WORKSPACE' });
+      }
+
+      const rawFormat =
+        typeof body.format === 'string' && VALID_IMPORT_FORMATS.has(body.format as SongImportFormat)
+          ? (body.format as SongImportFormat)
+          : 'auto';
+
+      if (!Array.isArray(body.files) || body.files.length === 0 || body.files.length > 100) {
+        return reply.code(400).send({ error: 'INVALID_BATCH_FILES' });
+      }
+
+      const imported = [];
+      const failedFiles: Array<{ filename: string; message: string }> = [];
+
+      for (const entry of body.files) {
+        if (!entry || typeof entry !== 'object') {
+          failedFiles.push({ filename: 'unknown', message: 'Invalid file entry.' });
+          continue;
+        }
+        const fileObj = entry as Record<string, unknown>;
+        const filename = typeof fileObj.filename === 'string' ? fileObj.filename.trim() : '';
+        const content = typeof fileObj.content === 'string' ? fileObj.content : '';
+        const defaultTitle = filename ? deriveSongTitleFromFilename(filename) : undefined;
+        const parsed = parseImportedSongs(content, rawFormat, defaultTitle);
+        if (!parsed.ok) {
+          failedFiles.push({ filename: filename || 'unknown', message: parsed.message });
+          continue;
+        }
+        for (const songData of parsed.songs) {
+          const created = await songRepo.createSong({
+            workspaceId,
+            createdByUserId: request.cueliaSession!.user.id,
+            data: songData,
+          });
+          imported.push(created);
+        }
+      }
+
+      if (imported.length === 0) {
+        return reply.code(400).send({
+          error: 'IMPORT_FAILED',
+          message: failedFiles[0]?.message ?? 'No valid songs found.',
+          failedFiles,
+        });
+      }
+
+      return reply.code(201).send({
+        importedCount: imported.length,
+        songs: imported,
+        failedFiles,
+      });
     },
   );
 }

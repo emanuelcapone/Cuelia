@@ -369,7 +369,18 @@ function stripInlineChords(line: string): string {
   return line.replace(/\[[A-G][#b]?(?:m|maj|min|dim|aug|sus|add)?\d*(?:\/[A-G][#b]?)?\]/g, '');
 }
 
-function parseChordProOrText(content: string): SongInput[] {
+export function deriveSongTitleFromFilename(filename: string): string {
+  const base = filename
+    .split(/[\\/]/)
+    .pop()
+    ?.replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleanText(base ?? '', 160);
+}
+
+function parseChordProOrText(content: string, defaultTitle?: string): SongInput[] {
   const lines = content.replace(/\r\n?/g, '\n').split('\n');
 
   let title = '';
@@ -479,6 +490,10 @@ function parseChordProOrText(content: string): SongInput[] {
 
   flushSection();
 
+  if (!title && defaultTitle) {
+    title = cleanText(defaultTitle, 160);
+  }
+
   if (!title && sections.length > 0) {
     const firstLine = sections[0]!.lyrics.split('\n')[0] ?? '';
     title = cleanText(firstLine, 80);
@@ -524,6 +539,7 @@ function parseJsonSongs(content: string): SongInput[] {
 export function parseImportedSongs(
   content: string,
   format: SongImportFormat = 'auto',
+  defaultTitle?: string,
 ): { ok: true; songs: ValidatedSongData[] } | { ok: false; message: string } {
   if (typeof content !== 'string' || content.trim().length === 0) {
     return { ok: false, message: 'Import content is empty.' };
@@ -556,7 +572,7 @@ export function parseImportedSongs(
     } else if (detected === 'openlyrics_xml') {
       parsedInputs = parseOpenLyricsXml(trimmed);
     } else {
-      parsedInputs = parseChordProOrText(trimmed);
+      parsedInputs = parseChordProOrText(trimmed, defaultTitle);
     }
   } catch {
     return { ok: false, message: 'Failed to parse import content for the selected format.' };

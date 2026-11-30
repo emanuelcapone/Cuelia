@@ -572,6 +572,16 @@ export interface Messages {
   liveCountdownAddToSchedule: string;
   bibleImportLoadedFile: string;
   bibleImportClearFile: string;
+  liveCreateScheduleButton: string;
+  liveNoScheduleSelectedOption: string;
+  liveRemoveScheduleButton: string;
+  liveRemoveScheduleItemButton: string;
+  liveClearPreviewButton: string;
+  favoriteToggleLabel: string;
+  favoriteOnlyFilter: string;
+  bibleFavoriteToggleLabel: string;
+  songImportBatchSelected: string;
+  songImportBatchClear: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -1233,6 +1243,16 @@ export const messages: Record<Locale, Messages> = {
     liveCountdownAddToSchedule: '+ Aggiungi alla scaletta',
     bibleImportLoadedFile: 'File caricato:',
     bibleImportClearFile: 'Rimuovi file',
+    liveCreateScheduleButton: '+ Nuova',
+    liveNoScheduleSelectedOption: '— Nessuna scaletta —',
+    liveRemoveScheduleButton: 'Rimuovi scaletta',
+    liveRemoveScheduleItemButton: 'Rimuovi dalla scaletta',
+    liveClearPreviewButton: 'Pulisci',
+    favoriteToggleLabel: 'Preferito',
+    favoriteOnlyFilter: '★ Preferiti',
+    bibleFavoriteToggleLabel: 'Versione Bibbia favorita',
+    songImportBatchSelected: 'file pronti per importazione multipla (titolo dal nome file):',
+    songImportBatchClear: 'Rimuovi file',
   },
   en: {
     title: 'Cuelia',
@@ -1892,6 +1912,16 @@ export const messages: Record<Locale, Messages> = {
     liveCountdownAddToSchedule: '+ Add to schedule',
     bibleImportLoadedFile: 'Loaded file:',
     bibleImportClearFile: 'Clear file',
+    liveCreateScheduleButton: '+ New',
+    liveNoScheduleSelectedOption: '— No schedule —',
+    liveRemoveScheduleButton: 'Remove schedule',
+    liveRemoveScheduleItemButton: 'Remove from schedule',
+    liveClearPreviewButton: 'Clear',
+    favoriteToggleLabel: 'Favorite',
+    favoriteOnlyFilter: '★ Favorites',
+    bibleFavoriteToggleLabel: 'Favorite Bible version',
+    songImportBatchSelected: 'files ready for batch import (title from filename):',
+    songImportBatchClear: 'Clear files',
   },
 };
 

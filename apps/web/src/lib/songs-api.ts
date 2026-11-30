@@ -77,6 +77,8 @@ export async function importSongs(input: {
   workspaceId: string;
   format: SongImportFormat;
   content: string;
+  defaultTitle?: string;
+  filename?: string;
 }): Promise<{ importedCount: number; songs: Song[] }> {
   const { data } = await apiFetch<{ importedCount: number; songs: Song[] }>(
     '/api/v1/songs/import',
@@ -85,5 +87,25 @@ export async function importSongs(input: {
       body: JSON.stringify(input),
     },
   );
+  return data;
+}
+
+export async function importSongsBatch(input: {
+  workspaceId: string;
+  format: SongImportFormat;
+  files: Array<{ filename: string; content: string }>;
+}): Promise<{
+  importedCount: number;
+  songs: Song[];
+  failedFiles: Array<{ filename: string; message: string }>;
+}> {
+  const { data } = await apiFetch<{
+    importedCount: number;
+    songs: Song[];
+    failedFiles: Array<{ filename: string; message: string }>;
+  }>('/api/v1/songs/import-batch', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
   return data;
 }

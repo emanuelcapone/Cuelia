@@ -221,6 +221,7 @@ export interface Messages {
     image: string;
     video: string;
     presentation: string;
+    countdown: string;
   };
   schedulePresentationPagesLabel: string;
   scheduleLocalCopyHint: string;
@@ -566,6 +567,11 @@ export interface Messages {
   liveQuickBibleLookup: string;
   liveQuickImagesPlaceholder: string;
   liveQuickImagesEmpty: string;
+  liveQuickAddToSchedule: string;
+  liveQuickAddedFeedback: string;
+  liveCountdownAddToSchedule: string;
+  bibleImportLoadedFile: string;
+  bibleImportClearFile: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -818,6 +824,7 @@ export const messages: Record<Locale, Messages> = {
       image: 'Immagine',
       video: 'Video',
       presentation: 'Presentazione PDF',
+      countdown: 'Timer / Countdown',
     },
     schedulePresentationPagesLabel: 'Numero pagine presentazione PDF',
     scheduleLocalCopyHint:
@@ -1221,6 +1228,11 @@ export const messages: Record<Locale, Messages> = {
     liveQuickBibleLookup: 'Apri',
     liveQuickImagesPlaceholder: 'Cerca immagini, video o PDF…',
     liveQuickImagesEmpty: 'Nessun file media disponibile.',
+    liveQuickAddToSchedule: '+ Scaletta',
+    liveQuickAddedFeedback: 'Aggiunto alla scaletta.',
+    liveCountdownAddToSchedule: '+ Aggiungi alla scaletta',
+    bibleImportLoadedFile: 'File caricato:',
+    bibleImportClearFile: 'Rimuovi file',
   },
   en: {
     title: 'Cuelia',
@@ -1471,6 +1483,7 @@ export const messages: Record<Locale, Messages> = {
       image: 'Image',
       video: 'Video',
       presentation: 'PDF Presentation',
+      countdown: 'Timer / Countdown',
     },
     schedulePresentationPagesLabel: 'PDF presentation page count',
     scheduleLocalCopyHint:
@@ -1874,6 +1887,11 @@ export const messages: Record<Locale, Messages> = {
     liveQuickBibleLookup: 'Open',
     liveQuickImagesPlaceholder: 'Search images, videos, or PDFs…',
     liveQuickImagesEmpty: 'No media files available.',
+    liveQuickAddToSchedule: '+ Schedule',
+    liveQuickAddedFeedback: 'Added to schedule.',
+    liveCountdownAddToSchedule: '+ Add to schedule',
+    bibleImportLoadedFile: 'Loaded file:',
+    bibleImportClearFile: 'Clear file',
   },
 };
 

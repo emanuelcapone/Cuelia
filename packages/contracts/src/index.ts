@@ -845,6 +845,7 @@ export const SCHEDULE_ITEM_KINDS = [
   'image',
   'video',
   'presentation',
+  'countdown',
 ] as const;
 export type ScheduleItemKind = (typeof SCHEDULE_ITEM_KINDS)[number];
 
@@ -858,6 +859,13 @@ export interface ScheduleSongSnapshot {
   musicalKey: string;
   sections: SongSection[];
   order: string[];
+}
+
+export interface ScheduleCountdownConfig {
+  durationSeconds: number;
+  label: string;
+  showOnMain: boolean;
+  showOnStage: boolean;
 }
 
 export interface ScheduleItem {
@@ -878,6 +886,7 @@ export interface ScheduleItem {
   backgroundVideoId?: string | null;
   backgroundVideoUrl?: string | null;
   pageCount?: number;
+  countdownConfig?: ScheduleCountdownConfig;
 }
 
 export interface Schedule {
@@ -948,12 +957,58 @@ export function generateScheduleItemSlides(item: ScheduleItem): Slide[] {
   if (item.kind === 'song' && item.songSnapshot) {
     return generateSongSlides(item.songSnapshot.sections, item.songSnapshot.order, item.layout);
   }
+  if (item.kind === 'countdown') {
+    const duration = Math.max(10, Math.min(7200, Math.floor(item.countdownConfig?.durationSeconds ?? 300)));
+    const mins = Math.floor(duration / 60);
+    const secs = duration % 60;
+    const formattedClock = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    const label = item.countdownConfig?.label?.trim() || item.title;
+    return [
+      {
+        id: `countdown_${item.id}`,
+        text: `${label}\n${formattedClock}`,
+        sectionLabel: 'Timer / Countdown',
+        slideNumber: 1,
+        totalSlides: 1,
+      },
+    ];
+  }
   return generateCustomSlides(
     item.customBody,
     item.title,
     item.layout,
     item.customSecondaryBody,
   );
+}
+
+export function countdownToScheduleItem(input: {
+  durationSeconds: number;
+  label?: string;
+  showOnMain?: boolean;
+  showOnStage?: boolean;
+}): ScheduleItem {
+  const durationSeconds = Math.max(10, Math.min(7200, Math.floor(input.durationSeconds || 300)));
+  const label = (input.label ?? '').trim().slice(0, 120);
+  const mins = Math.floor(durationSeconds / 60);
+  const secs = durationSeconds % 60;
+  const formattedClock = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return {
+    id: `sched_countdown_${Date.now()}`,
+    kind: 'countdown',
+    title: label || `Countdown ${formattedClock}`,
+    subtitle: formattedClock,
+    notes: '',
+    songId: null,
+    songSnapshot: null,
+    customBody: label ? `${label}\n${formattedClock}` : formattedClock,
+    layout: { ...DEFAULT_SLIDE_LAYOUT },
+    countdownConfig: {
+      durationSeconds,
+      label,
+      showOnMain: input.showOnMain ?? true,
+      showOnStage: input.showOnStage ?? true,
+    },
+  };
 }
 
 export function biblePassageToScheduleItem(

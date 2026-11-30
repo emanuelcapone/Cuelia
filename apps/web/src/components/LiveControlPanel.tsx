@@ -14,6 +14,7 @@ import {
   LIVE_OUTPUT_MODES,
   STT_PROVIDERS,
   biblePassageToScheduleItem,
+  countdownToScheduleItem,
   generateScheduleItemSlides,
   isVideoMimeType,
   mediaAssetToScheduleItem,
@@ -39,7 +40,7 @@ import { LaunchQrModal } from './LaunchQrModal';
 import { apiFetch } from '../lib/auth-api';
 import { fetchBiblePassage, listBibleTranslations } from '../lib/bible-api';
 import { listMediaAssets } from '../lib/media-api';
-import { listSchedules } from '../lib/schedules-api';
+import { listSchedules, updateSchedule } from '../lib/schedules-api';
 import { listSongs } from '../lib/songs-api';
 import { listThemes } from '../lib/themes-api';
 import {
@@ -144,10 +145,12 @@ export function LiveControlPanel({
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [bibleTranslations, setBibleTranslations] = useState<BibleTranslationSummary[]>([]);
   const [selectedBibleTranslationId, setSelectedBibleTranslationId] = useState<string>('');
+  const [secondaryBibleTranslationId, setSecondaryBibleTranslationId] = useState<string>('');
   const [bibleRefInput, setBibleRefInput] = useState<string>('');
   const [bibleLoading, setBibleLoading] = useState<boolean>(false);
   const [libraryTab, setLibraryTab] = useState<'songs' | 'bible' | 'media'>('songs');
   const [mediaQuery, setMediaQuery] = useState('');
+  const [quickAddFeedback, setQuickAddFeedback] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
   const [songQuery, setSongQuery] = useState('');
@@ -707,25 +710,71 @@ export function LiveControlPanel({
         return '🎬';
       case 'presentation':
         return '📄';
+      case 'countdown':
+        return '⏱';
       default:
         return '✎';
     }
   }
 
-  async function handleQuickBibleLookup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function appendItemToSelectedSchedule(item: ScheduleItem) {
+    if (!selectedSchedule || !canControlLive) return;
+    setErrorText(null);
+    const itemWithFreshId: ScheduleItem = {
+      ...item,
+      id: `${item.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    };
+    try {
+      const updated = await updateSchedule(
+        selectedSchedule.id,
+        {
+          title: selectedSchedule.title,
+          serviceDate: selectedSchedule.serviceDate,
+          notes: selectedSchedule.notes,
+          items: [...selectedSchedule.items, itemWithFreshId],
+        },
+        selectedSchedule.version,
+      );
+      setSchedules((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setPreviewItem(itemWithFreshId);
+      setPreviewSlideIndex(0);
+      setQuickAddFeedback(t.liveQuickAddedFeedback);
+      window.setTimeout(() => setQuickAddFeedback(null), 2000);
+    } catch {
+      setErrorText(t.genericError);
+    }
+  }
+
+  async function handleQuickBibleLookup(event?: FormEvent<HTMLFormElement>, addToSchedule = false) {
+    event?.preventDefault();
     const ref = bibleRefInput.trim();
     if (!ref || !selectedBibleTranslationId) return;
     setBibleLoading(true);
     setErrorText(null);
     try {
-      const passage = await fetchBiblePassage({
-        translationId: selectedBibleTranslationId,
-        workspaceId,
-        ref,
+      const [passage, secondaryPassage] = await Promise.all([
+        fetchBiblePassage({
+          translationId: selectedBibleTranslationId,
+          workspaceId,
+          ref,
+        }),
+        secondaryBibleTranslationId && secondaryBibleTranslationId !== selectedBibleTranslationId
+          ? fetchBiblePassage({
+              translationId: secondaryBibleTranslationId,
+              workspaceId,
+              ref,
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      const item = biblePassageToScheduleItem(passage, {
+        secondaryPassage,
       });
-      setPreviewItem(biblePassageToScheduleItem(passage));
-      setPreviewSlideIndex(0);
+      if (addToSchedule && selectedSchedule) {
+        await appendItemToSelectedSchedule(item);
+      } else {
+        setPreviewItem(item);
+        setPreviewSlideIndex(0);
+      }
     } catch {
       setErrorText(t.bibleNotFoundError);
     } finally {
@@ -906,9 +955,14 @@ export function LiveControlPanel({
                   onChange={(e) => setSongQuery(e.target.value)}
                   className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
                 />
+                {quickAddFeedback && (
+                  <p role="status" className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    {quickAddFeedback}
+                  </p>
+                )}
                 <ul className="max-h-[240px] space-y-0.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1 dark:border-slate-800 dark:bg-slate-950/50">
                   {filteredSongs.map((song) => (
-                    <li key={song.id}>
+                    <li key={song.id} className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -923,7 +977,7 @@ export function LiveControlPanel({
                             slideIndex: 0,
                           });
                         }}
-                        className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                        className="flex min-w-0 flex-1 items-baseline justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
                       >
                         <span className="truncate font-medium">
                           <span aria-hidden="true" className="mr-1.5 text-slate-400">
@@ -937,6 +991,17 @@ export function LiveControlPanel({
                           </span>
                         )}
                       </button>
+                      {canControlLive && selectedSchedule && (
+                        <button
+                          type="button"
+                          title={t.liveQuickAddToSchedule}
+                          aria-label={`${t.liveQuickAddToSchedule}: ${song.title}`}
+                          onClick={() => void appendItemToSelectedSchedule(songToQuickScheduleItem(song))}
+                          className="shrink-0 rounded border border-slate-300 px-1.5 py-0.5 text-[11px] font-semibold hover:bg-slate-200 dark:border-slate-700 dark:hover:bg-slate-800"
+                        >
+                          +
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -944,7 +1009,7 @@ export function LiveControlPanel({
             )}
 
             {libraryTab === 'bible' && (
-              <form onSubmit={(e) => void handleQuickBibleLookup(e)} className="space-y-2">
+              <form onSubmit={(e) => void handleQuickBibleLookup(e, false)} className="space-y-2">
                 {bibleTranslations.length > 0 && (
                   <select
                     aria-label={t.navBible}
@@ -954,12 +1019,34 @@ export function LiveControlPanel({
                   >
                     {bibleTranslations.map((tr) => (
                       <option key={tr.id} value={tr.id}>
-                        {tr.code} · {tr.name}
+                        {tr.code} · {tr.name} [{tr.language.toUpperCase()}]
                       </option>
                     ))}
                   </select>
                 )}
-                <div className="flex gap-1.5">
+                {bibleTranslations.length > 1 && (
+                  <select
+                    aria-label={t.bibleSecondaryTranslationLabel}
+                    value={secondaryBibleTranslationId}
+                    onChange={(e) => setSecondaryBibleTranslationId(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                  >
+                    <option value="">{t.bibleSecondaryTranslationNone}</option>
+                    {bibleTranslations
+                      .filter((tr) => tr.id !== selectedBibleTranslationId)
+                      .map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          + {tr.code} · {tr.name} [{tr.language.toUpperCase()}]
+                        </option>
+                      ))}
+                  </select>
+                )}
+                {quickAddFeedback && (
+                  <p role="status" className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    {quickAddFeedback}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-1.5">
                   <input
                     type="text"
                     aria-label={t.liveQuickBiblePlaceholder}
@@ -971,10 +1058,20 @@ export function LiveControlPanel({
                   <button
                     type="submit"
                     disabled={bibleLoading || !selectedBibleTranslationId}
-                    className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                    className="rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
                   >
                     {t.liveQuickBibleLookup}
                   </button>
+                  {canControlLive && selectedSchedule && (
+                    <button
+                      type="button"
+                      disabled={bibleLoading || !selectedBibleTranslationId || !bibleRefInput.trim()}
+                      onClick={() => void handleQuickBibleLookup(undefined, true)}
+                      className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      {t.liveQuickAddToSchedule}
+                    </button>
+                  )}
                 </div>
               </form>
             )}
@@ -989,6 +1086,11 @@ export function LiveControlPanel({
                   onChange={(e) => setMediaQuery(e.target.value)}
                   className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
                 />
+                {quickAddFeedback && (
+                  <p role="status" className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    {quickAddFeedback}
+                  </p>
+                )}
                 {filteredMediaAssets.length === 0 ? (
                   <p className="rounded-md border border-dashed border-slate-300 px-2.5 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                     {t.liveQuickImagesEmpty}
@@ -996,7 +1098,7 @@ export function LiveControlPanel({
                 ) : (
                   <ul className="max-h-[240px] space-y-0.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1 dark:border-slate-800 dark:bg-slate-950/50">
                     {filteredMediaAssets.map((asset) => (
-                      <li key={asset.id}>
+                      <li key={asset.id} className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => {
@@ -1011,7 +1113,7 @@ export function LiveControlPanel({
                               slideIndex: 0,
                             });
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                          className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
                         >
                           <span className="truncate font-medium">
                             <span aria-hidden="true" className="mr-1.5">
@@ -1024,6 +1126,19 @@ export function LiveControlPanel({
                             {asset.title}
                           </span>
                         </button>
+                        {canControlLive && selectedSchedule && (
+                          <button
+                            type="button"
+                            title={t.liveQuickAddToSchedule}
+                            aria-label={`${t.liveQuickAddToSchedule}: ${asset.title}`}
+                            onClick={() =>
+                              void appendItemToSelectedSchedule(mediaAssetToScheduleItem(asset))
+                            }
+                            className="shrink-0 rounded border border-slate-300 px-1.5 py-0.5 text-[11px] font-semibold hover:bg-slate-200 dark:border-slate-700 dark:hover:bg-slate-800"
+                          >
+                            +
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -1915,6 +2030,24 @@ export function LiveControlPanel({
                   >
                     {t.liveCountdownStart}
                   </button>
+                  {selectedSchedule && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void appendItemToSelectedSchedule(
+                          countdownToScheduleItem({
+                            durationSeconds: Math.max(10, Math.round(countdownMinutes * 60)),
+                            label: countdownLabel.trim(),
+                            showOnMain: countdownShowOnMain,
+                            showOnStage: countdownShowOnStage,
+                          }),
+                        )
+                      }
+                      className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      {t.liveCountdownAddToSchedule}
+                    </button>
+                  )}
                   {liveState?.countdown?.active && (
                     <>
                       <button

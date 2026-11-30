@@ -197,6 +197,35 @@ export function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
         ? obj.imageFit
         : 'contain',
     ...(pageCount !== undefined ? { pageCount } : {}),
+    ...(kind === 'countdown' && obj.countdownConfig && typeof obj.countdownConfig === 'object'
+      ? {
+          countdownConfig: {
+            durationSeconds: Math.max(
+              10,
+              Math.min(
+                7200,
+                Math.floor(
+                  Number((obj.countdownConfig as Record<string, unknown>).durationSeconds) || 300,
+                ),
+              ),
+            ),
+            label: sanitizeString((obj.countdownConfig as Record<string, unknown>).label, 120),
+            showOnMain:
+              (obj.countdownConfig as Record<string, unknown>).showOnMain !== false,
+            showOnStage:
+              (obj.countdownConfig as Record<string, unknown>).showOnStage !== false,
+          },
+        }
+      : kind === 'countdown'
+        ? {
+            countdownConfig: {
+              durationSeconds: 300,
+              label: title,
+              showOnMain: true,
+              showOnStage: true,
+            },
+          }
+        : {}),
     backgroundVideoId: rawBgVideoId,
     backgroundVideoUrl: safeBgVideoUrl,
   };
@@ -371,6 +400,22 @@ export class LiveHub {
           layout: cleanItem.layout,
           activeTheme: nextTheme,
           backgroundVideoUrl: cleanItem.backgroundVideoUrl ?? null,
+          ...(cleanItem.kind === 'countdown' && cleanItem.countdownConfig
+            ? {
+                countdown: {
+                  active: true,
+                  running: true,
+                  label: cleanItem.countdownConfig.label,
+                  targetIso: new Date(
+                    Date.now() + cleanItem.countdownConfig.durationSeconds * 1000,
+                  ).toISOString(),
+                  remainingSeconds: cleanItem.countdownConfig.durationSeconds,
+                  durationSeconds: cleanItem.countdownConfig.durationSeconds,
+                  showOnMain: cleanItem.countdownConfig.showOnMain,
+                  showOnStage: cleanItem.countdownConfig.showOnStage,
+                },
+              }
+            : {}),
           videoPlayback:
             cleanItem.kind === 'video'
               ? {

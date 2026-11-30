@@ -67,6 +67,10 @@ export function BiblePanel({
   const [importName, setImportName] = useState('');
   const [importLang, setImportLang] = useState('it');
   const [importContent, setImportContent] = useState('');
+  const [importFileContent, setImportFileContent] = useState('');
+  const [importFileMeta, setImportFileMeta] = useState<{ name: string; sizeBytes: number } | null>(
+    null,
+  );
   const [importing, setImporting] = useState(false);
 
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -299,22 +303,33 @@ export function BiblePanel({
     const file = event.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    setImportContent(text);
+    setImportFileContent(text);
+    setImportFileMeta({ name: file.name, sizeBytes: file.size });
+    const baseName = file.name.replace(/\.[^.]+$/, '');
     if (!importName) {
-      setImportName(file.name.replace(/\.[^.]+$/, ''));
+      setImportName(baseName);
+    }
+    if (!importCode) {
+      setImportCode(
+        baseName
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 10),
+      );
     }
   }
 
   async function handleImportSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canWrite || !importContent.trim()) return;
+    const effectiveContent = importFileContent || importContent;
+    if (!canWrite || !effectiveContent.trim()) return;
     setImporting(true);
     setFeedback(null);
     try {
       const created = await importBibleTranslation({
         workspaceId,
         format: importFormat,
-        content: importContent,
+        content: effectiveContent,
         code: importCode.trim() || undefined,
         name: importName.trim() || undefined,
         language: importLang.trim() || 'it',
@@ -324,6 +339,8 @@ export function BiblePanel({
       setSelectedTranslationId(created.id);
       setShowImport(false);
       setImportContent('');
+      setImportFileContent('');
+      setImportFileMeta(null);
       setImportCode('');
       setImportName('');
       setFeedback({ kind: 'ok', text: t.bibleImportSuccess });
@@ -377,7 +394,7 @@ export function BiblePanel({
             >
               {translations.map((tr) => (
                 <option key={tr.id} value={tr.id}>
-                  {tr.code} — {tr.name} ({tr.isBuiltIn ? t.bibleBuiltInTag : t.bibleCustomTag})
+                  {tr.code} — {tr.name} [{tr.language.toUpperCase()}] ({tr.isBuiltIn ? t.bibleBuiltInTag : t.bibleCustomTag})
                 </option>
               ))}
             </select>
@@ -393,7 +410,7 @@ export function BiblePanel({
                   .filter((tr) => tr.id !== selectedTranslationId)
                   .map((tr) => (
                     <option key={tr.id} value={tr.id}>
-                      + {tr.code} — {tr.name}
+                      + {tr.code} — {tr.name} [{tr.language.toUpperCase()}]
                     </option>
                   ))}
               </select>
@@ -486,27 +503,47 @@ export function BiblePanel({
               <label htmlFor="bible-import-file" className="block text-xs font-medium">
                 {t.bibleImportFileLabel}
               </label>
-              <input
-                id="bible-import-file"
-                type="file"
-                accept=".json,.xml"
-                onChange={(e) => void handleImportFile(e)}
-                className="text-xs"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="bible-import-file"
+                  type="file"
+                  accept=".json,.xml,.osis,.zefania"
+                  onChange={(e) => void handleImportFile(e)}
+                  className="text-xs"
+                />
+                {importFileMeta && (
+                  <span className="inline-flex items-center gap-2 rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-800 dark:text-sky-300">
+                    {t.bibleImportLoadedFile} {importFileMeta.name} (
+                    {(importFileMeta.sizeBytes / (1024 * 1024)).toFixed(2)} MB)
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportFileContent('');
+                        setImportFileMeta(null);
+                      }}
+                      className="underline hover:no-underline"
+                    >
+                      {t.bibleImportClearFile}
+                    </button>
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="space-y-1">
-              <label htmlFor="bible-import-content" className="block text-xs font-medium">
-                {t.bibleImportContentLabel}
-              </label>
-              <textarea
-                id="bible-import-content"
-                rows={4}
-                required
-                value={importContent}
-                onChange={(e) => setImportContent(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-transparent p-2 font-mono text-xs dark:border-slate-700"
-              />
-            </div>
+            {!importFileMeta && (
+              <div className="space-y-1">
+                <label htmlFor="bible-import-content" className="block text-xs font-medium">
+                  {t.bibleImportContentLabel}
+                </label>
+                <textarea
+                  id="bible-import-content"
+                  rows={4}
+                  required
+                  value={importContent}
+                  onChange={(e) => setImportContent(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-transparent p-2 font-mono text-xs dark:border-slate-700"
+                />
+              </div>
+            )}
             <button
               type="submit"
               disabled={importing}

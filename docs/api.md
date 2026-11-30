@@ -44,8 +44,9 @@ Tutti gli action seguenti sono disponibili in `POST /api/v1/live/commands`; aggi
 | `set_mode` | `outputMode`: `normal`, `black`, `clear`, `logo` |
 | `set_theme` | `themeId`: ID del tema nello spazio oppure null |
 | `set_background_video` | `backgroundVideoUrl`: URL media locale oppure null |
+| `set_logo_image` | `logoImageUrl`: URL media locale dell'immagine logo oppure null |
 | `control_video` | `videoControl`: vedere `VideoControlAction` nei contratti |
-| `set_countdown` | `countdown`: `command?`, `durationSeconds?`, `label?`, `showOnMain?`, `showOnStage?` |
+| `set_countdown` | `countdown`: `command?`, `durationSeconds?`, `label?`, `showOnMain?`, `showOnStage?`, `position?`, `size?`, `format?`, `style?` |
 | `set_announcement` | `announcement`: `{ text, active?, style?, position? }` oppure null |
 | `set_automation` | `automation`: `{ mode?, provider?, language?, confidenceThreshold?, allowSectionJumps? }` |
 | `ingest_transcript` | `transcript`: testo oppure `{ text, final?, provider? }` |

@@ -590,6 +590,16 @@ export interface Messages {
   bibleSwitchProjectionLabel: string;
   liveUploadMediaButton: string;
   liveUploadingMedia: string;
+  mediaSetAsLogoButton: string;
+  mediaSetAsLogoFeedback: string;
+  liveCountdownPositionLabel: string;
+  liveCountdownSizeLabel: string;
+  liveCountdownFormatLabel: string;
+  liveCountdownStyleLabel: string;
+  liveCountdownPositions: Record<'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center', string>;
+  liveCountdownSizes: Record<'sm' | 'md' | 'lg' | 'xl', string>;
+  liveCountdownFormats: Record<'mm_ss' | 'hh_mm_ss' | 'minutes_only', string>;
+  liveCountdownStyles: Record<'card' | 'minimal' | 'pill' | 'banner', string>;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -1269,6 +1279,36 @@ export const messages: Record<Locale, Messages> = {
     bibleSwitchProjectionLabel: 'Traduzione',
     liveUploadMediaButton: '+ Carica file',
     liveUploadingMedia: 'Caricamento…',
+    mediaSetAsLogoButton: 'Imposta come Logo',
+    mediaSetAsLogoFeedback: 'Immagine impostata come Logo di proiezione.',
+    liveCountdownPositionLabel: 'Posizione',
+    liveCountdownSizeLabel: 'Grandezza',
+    liveCountdownFormatLabel: 'Formato',
+    liveCountdownStyleLabel: 'Stile',
+    liveCountdownPositions: {
+      'top-right': 'In alto a destra',
+      'top-left': 'In alto a sinistra',
+      'bottom-right': 'In basso a destra',
+      'bottom-left': 'In basso a sinistra',
+      center: 'Centro',
+    },
+    liveCountdownSizes: {
+      sm: 'Piccolo',
+      md: 'Medio',
+      lg: 'Grande',
+      xl: 'Extra large',
+    },
+    liveCountdownFormats: {
+      mm_ss: 'MM:SS',
+      hh_mm_ss: 'HH:MM:SS',
+      minutes_only: 'Solo minuti',
+    },
+    liveCountdownStyles: {
+      card: 'Riquadro',
+      minimal: 'Minimale',
+      pill: 'Pillola',
+      banner: 'Fascia',
+    },
   },
   en: {
     title: 'Cuelia',
@@ -1946,6 +1986,36 @@ export const messages: Record<Locale, Messages> = {
     bibleSwitchProjectionLabel: 'Translation',
     liveUploadMediaButton: '+ Upload file',
     liveUploadingMedia: 'Uploading…',
+    mediaSetAsLogoButton: 'Set as Logo',
+    mediaSetAsLogoFeedback: 'Image set as projection Logo.',
+    liveCountdownPositionLabel: 'Position',
+    liveCountdownSizeLabel: 'Size',
+    liveCountdownFormatLabel: 'Format',
+    liveCountdownStyleLabel: 'Style',
+    liveCountdownPositions: {
+      'top-right': 'Top right',
+      'top-left': 'Top left',
+      'bottom-right': 'Bottom right',
+      'bottom-left': 'Bottom left',
+      center: 'Center',
+    },
+    liveCountdownSizes: {
+      sm: 'Small',
+      md: 'Medium',
+      lg: 'Large',
+      xl: 'Extra large',
+    },
+    liveCountdownFormats: {
+      mm_ss: 'MM:SS',
+      hh_mm_ss: 'HH:MM:SS',
+      minutes_only: 'Minutes only',
+    },
+    liveCountdownStyles: {
+      card: 'Card',
+      minimal: 'Minimal',
+      pill: 'Pill',
+      banner: 'Banner',
+    },
   },
 };
 

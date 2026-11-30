@@ -11,6 +11,7 @@ import {
   type Schedule,
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
+import { apiFetch } from '../lib/auth-api';
 import {
   deleteMediaAsset,
   listMediaAssets,
@@ -203,6 +204,24 @@ export function MediaPanel({
     }
   }
 
+  async function handleSetAsLogo(asset: MediaAsset) {
+    if (!canControlLive) return;
+    setFeedback(null);
+    try {
+      await apiFetch('/api/v1/live/commands', {
+        method: 'POST',
+        body: JSON.stringify({
+          workspaceId,
+          action: 'set_logo_image',
+          logoImageUrl: asset.url,
+        }),
+      });
+      setFeedback({ kind: 'ok', text: t.mediaSetAsLogoFeedback });
+    } catch {
+      setFeedback({ kind: 'error', text: t.genericError });
+    }
+  }
+
   return (
     <div className="space-y-6">
       {!canWrite && (
@@ -214,11 +233,10 @@ export function MediaPanel({
       {feedback && (
         <p
           role={feedback.kind === 'error' ? 'alert' : 'status'}
-          className={`rounded-md border px-3 py-2 text-sm ${
-            feedback.kind === 'ok'
-              ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              : 'border-red-400/50 bg-red-500/10 text-red-700 dark:text-red-300'
-          }`}
+          className={`rounded-md border px-3 py-2 text-sm ${feedback.kind === 'ok'
+            ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+            : 'border-red-400/50 bg-red-500/10 text-red-700 dark:text-red-300'
+            }`}
         >
           {feedback.text}
         </p>
@@ -399,38 +417,35 @@ export function MediaPanel({
                             ? ` · ${asset.width}×${asset.height}`
                             : ''}
                       </p>
-                    {asset.tags.length > 0 && (
-                      <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                        {asset.tags.join(' · ')}
-                      </p>
-                    )}
-                  </div>
+                      {asset.tags.length > 0 && (
+                        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {asset.tags.join(' · ')}
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="space-y-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
-                    {canWrite && !isPresentation && (
-                      <select
-                        aria-label={`${t.mediaFitLabel} ${asset.title}`}
-                        value={asset.fitMode}
-                        onChange={(e) =>
-                          void handleFitModeUpdate(asset, e.target.value as ImageFitMode)
-                        }
-                        className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-                      >
-                        {IMAGE_FIT_MODES.map((mode) => (
-                          <option key={mode} value={mode}>
-                            {t.mediaFitModes[mode]}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      {canControlLive && (
+                    <div className="space-y-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
+                      {canWrite && !isPresentation && (
+                        <select
+                          aria-label={`${t.mediaFitLabel} ${asset.title}`}
+                          value={asset.fitMode}
+                          onChange={(e) =>
+                            void handleFitModeUpdate(asset, e.target.value as ImageFitMode)
+                          }
+                          className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                        >
+                          {IMAGE_FIT_MODES.map((mode) => (
+                            <option key={mode} value={mode}>
+                              {t.mediaFitModes[mode]}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {canControlLive && socket && (
                         <button
                           type="button"
-                          disabled={!socket}
                           onClick={() => handleSendLive(asset)}
-                          className="rounded bg-emerald-600 px-2.5 py-1 font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
+                          className="rounded bg-emerald-600 px-2.5 py-1 font-medium text-white hover:bg-emerald-500"
                         >
                           {t.mediaSendLiveButton}
                         </button>
@@ -444,6 +459,15 @@ export function MediaPanel({
                           {t.mediaAddToScheduleButton}
                         </button>
                       )}
+                      {canControlLive && !isVideo && !isPresentation && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSetAsLogo(asset)}
+                          className="rounded border border-sky-500/60 bg-sky-500/10 px-2.5 py-1 font-medium text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                        >
+                          {t.mediaSetAsLogoButton}
+                        </button>
+                      )}
                       {canWrite && (
                         <button
                           type="button"
@@ -455,10 +479,9 @@ export function MediaPanel({
                       )}
                     </div>
                   </div>
-                </div>
-              </article>
-            );
-          })}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

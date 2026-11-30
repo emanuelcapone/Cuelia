@@ -338,6 +338,89 @@ export function parseBibleReference(rawRef: string): ParsedReference | null {
   return { bookQuery, chapter, startVerse, endVerse };
 }
 
+const CANONICAL_BOOK_ALIASES: ReadonlyArray<readonly string[]> = [
+  ['gen', 'gn', 'ge', 'genesi', 'genesis', 'genese', '1mo', 'b1'],
+  ['exod', 'ex', 'es', 'esodo', 'exodus', 'exodo', 'exode', '2mo', 'b2'],
+  ['lev', 'lv', 'le', 'levitico', 'leviticus', 'levitique', '3mo', 'b3'],
+  ['num', 'nm', 'nu', 'numeri', 'numbers', 'numeros', '4mo', 'b4'],
+  ['deut', 'dt', 'de', 'deuteronomio', 'deuteronomy', 'deuteronome', '5mo', 'b5'],
+  ['josh', 'jos', 'gs', 'giosue', 'joshua', 'josue', 'b6'],
+  ['judg', 'jdg', 'gdc', 'giudici', 'judges', 'jueces', 'juges', 'b7'],
+  ['ruth', 'rt', 'ru', 'rut', 'b8'],
+  ['1sam', '1sa', '1sm', '1 samuele', '1 samuel', 'b9'],
+  ['2sam', '2sa', '2sm', '2 samuele', '2 samuel', 'b10'],
+  ['1kgs', '1ki', '1re', '1 re', '1 kings', '1 reyes', '1 rois', 'b11'],
+  ['2kgs', '2ki', '2re', '2 re', '2 kings', '2 reyes', '2 rois', 'b12'],
+  ['1chr', '1ch', '1cr', '1 cronache', '1 chronicles', '1 cronicas', 'b13'],
+  ['2chr', '2ch', '2cr', '2 cronache', '2 chronicles', '2 cronicas', 'b14'],
+  ['ezra', 'ezr', 'esd', 'esdra', 'esdras', 'b15'],
+  ['neh', 'ne', 'neemia', 'nehemiah', 'nehemias', 'nehemie', 'b16'],
+  ['esth', 'est', 'ester', 'esther', 'b17'],
+  ['job', 'jb', 'gb', 'giobbe', 'b18'],
+  ['ps', 'psa', 'sl', 'sal', 'salmi', 'salmo', 'psalms', 'psalm', 'salmos', 'psaumes', 'b19'],
+  ['prov', 'pr', 'prv', 'proverbi', 'proverbs', 'proverbios', 'proverbes', 'b20'],
+  ['eccl', 'ec', 'qo', 'ecclesiaste', 'qoelet', 'ecclesiastes', 'b21'],
+  ['song', 'sos', 'ct', 'cantico', 'cantico dei cantici', 'song of solomon', 'cantares', 'b22'],
+  ['isa', 'is', 'isaia', 'isaiah', 'isaias', 'esaie', 'b23'],
+  ['jer', 'jr', 'ger', 'geremia', 'jeremiah', 'jeremias', 'jeremie', 'b24'],
+  ['lam', 'lm', 'la', 'lamentazioni', 'lamentations', 'lamentaciones', 'b25'],
+  ['ezek', 'ezk', 'ez', 'ezechiele', 'ezekiel', 'ezequiel', 'b26'],
+  ['dan', 'dn', 'da', 'daniele', 'daniel', 'b27'],
+  ['hos', 'ho', 'os', 'osea', 'hosea', 'oseas', 'osee', 'b28'],
+  ['joel', 'jl', 'gioele', 'b29'],
+  ['amos', 'am', 'b30'],
+  ['obad', 'ob', 'ab', 'abdia', 'obadiah', 'abdias', 'b31'],
+  ['jonah', 'jon', 'giona', 'jonas', 'b32'],
+  ['mic', 'mi', 'mc', 'michea', 'micah', 'miqueas', 'michee', 'b33'],
+  ['nah', 'na', 'naum', 'nahum', 'b34'],
+  ['hab', 'hb', 'abacuc', 'habakkuk', 'habacuc', 'b35'],
+  ['zeph', 'zep', 'sf', 'sofonia', 'zephaniah', 'sofonias', 'sophonie', 'b36'],
+  ['hag', 'hg', 'ag', 'aggeo', 'haggai', 'hageo', 'aggee', 'b37'],
+  ['zech', 'zec', 'zc', 'zaccaria', 'zechariah', 'zacarias', 'zacharie', 'b38'],
+  ['mal', 'ml', 'malachia', 'malachi', 'malaquias', 'malachie', 'b39'],
+  ['matt', 'mt', 'matteo', 'matthew', 'mateo', 'matthieu', 'b40'],
+  ['mark', 'mk', 'mr', 'mc', 'marco', 'marcos', 'marc', 'b41'],
+  ['luke', 'lk', 'lc', 'lu', 'luca', 'lucas', 'luc', 'b42'],
+  ['john', 'jhn', 'jn', 'gv', 'giovanni', 'juan', 'jean', 'b43'],
+  ['acts', 'act', 'ac', 'at', 'atti', 'atti degli apostoli', 'hechos', 'actes', 'b44'],
+  ['rom', 'rm', 'ro', 'romani', 'romans', 'romanos', 'romains', 'b45'],
+  ['1cor', '1co', '1 corinzi', '1 corinthians', '1 corintios', '1 corinthiens', 'b46'],
+  ['2cor', '2co', '2 corinzi', '2 corinthians', '2 corintios', '2 corinthiens', 'b47'],
+  ['gal', 'ga', 'galati', 'galatians', 'galatas', 'galates', 'b48'],
+  ['eph', 'ep', 'ef', 'efesini', 'ephesians', 'efesios', 'ephesiens', 'b49'],
+  ['phil', 'php', 'fl', 'filippesi', 'philippians', 'filipenses', 'philippiens', 'b50'],
+  ['col', 'cl', 'colossesi', 'colossians', 'colosenses', 'colossiens', 'b51'],
+  ['1thess', '1th', '1ts', '1 tessalonicesi', '1 thessalonians', 'b52'],
+  ['2thess', '2th', '2ts', '2 tessalonicesi', '2 thessalonians', 'b53'],
+  ['1tim', '1ti', '1tm', '1 timoteo', '1 timothy', 'b54'],
+  ['2tim', '2ti', '2tm', '2 timoteo', '2 timothy', 'b55'],
+  ['titus', 'tit', 'ti', 'tt', 'tito', 'tite', 'b56'],
+  ['phlm', 'phm', 'flm', 'filemone', 'philemon', 'filemon', 'b57'],
+  ['heb', 'he', 'eb', 'ebrei', 'hebrews', 'hebreos', 'hebreux', 'b58'],
+  ['jas', 'jm', 'gc', 'giacomo', 'james', 'santiago', 'jacques', 'b59'],
+  ['1pet', '1pe', '1pt', '1 pietro', '1 peter', '1 pedro', '1 pierre', 'b60'],
+  ['2pet', '2pe', '2pt', '2 pietro', '2 peter', '2 pedro', '2 pierre', 'b61'],
+  ['1john', '1jn', '1gv', '1 giovanni', '1 john', '1 juan', '1 jean', 'b62'],
+  ['2john', '2jn', '2gv', '2 giovanni', '2 john', '2 juan', '2 jean', 'b63'],
+  ['3john', '3jn', '3gv', '3 giovanni', '3 john', '3 juan', '3 jean', 'b64'],
+  ['jude', 'jud', 'gd', 'giuda', 'judas', 'b65'],
+  ['rev', 're', 'ap', 'apocalisse', 'revelation', 'apocalipsis', 'apocalypse', 'b66'],
+];
+
+function resolveCanonicalBookIndex(raw: string): number | null {
+  const norm = normalizeLookupText(raw).replace(/\./g, '');
+  if (!norm) return null;
+  for (let i = 0; i < CANONICAL_BOOK_ALIASES.length; i += 1) {
+    if (CANONICAL_BOOK_ALIASES[i]!.includes(norm)) return i;
+  }
+  for (let i = 0; i < CANONICAL_BOOK_ALIASES.length; i += 1) {
+    if (CANONICAL_BOOK_ALIASES[i]!.some((alias) => alias.length >= 3 && alias.startsWith(norm))) {
+      return i;
+    }
+  }
+  return null;
+}
+
 export function findBookByQuery(books: StoredBibleBook[], query: string): StoredBibleBook | null {
   const norm = normalizeLookupText(query).replace(/\./g, '');
   if (!norm) return null;
@@ -359,6 +442,22 @@ export function findBookByQuery(books: StoredBibleBook[], query: string): Stored
       book.aliases.some((a) => normalizeLookupText(a).startsWith(norm))
     ) {
       return book;
+    }
+  }
+  // 3. Cross-language canonical book matching (e.g. "Giovanni" <-> "John" <-> "JHN" <-> "B43")
+  const canonicalIdx = resolveCanonicalBookIndex(norm);
+  if (canonicalIdx !== null) {
+    for (const book of books) {
+      if (
+        resolveCanonicalBookIndex(book.id) === canonicalIdx ||
+        resolveCanonicalBookIndex(book.name) === canonicalIdx ||
+        book.aliases.some((a) => resolveCanonicalBookIndex(a) === canonicalIdx)
+      ) {
+        return book;
+      }
+    }
+    if (books.length === 66 && books[canonicalIdx]) {
+      return books[canonicalIdx]!;
     }
   }
   return null;

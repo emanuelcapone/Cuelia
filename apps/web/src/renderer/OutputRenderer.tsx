@@ -120,14 +120,21 @@ function useStageClock(enabled: boolean): string {
   return timeText;
 }
 
-export function formatCountdownSeconds(totalSeconds: number): string {
+export function formatCountdownSeconds(
+  totalSeconds: number,
+  format: LiveCountdownState['format'] = 'mm_ss',
+): string {
   const clamped = Math.max(0, Math.floor(totalSeconds));
+  if (format === 'minutes_only') {
+    const mins = Math.ceil(clamped / 60);
+    return `${mins} min`;
+  }
   const hours = Math.floor(clamped / 3600);
   const minutes = Math.floor((clamped % 3600) / 60);
   const seconds = clamped % 60;
   const mm = String(minutes).padStart(2, '0');
   const ss = String(seconds).padStart(2, '0');
-  if (hours > 0) {
+  if (format === 'hh_mm_ss' || hours > 0) {
     return `${String(hours).padStart(2, '0')}:${mm}:${ss}`;
   }
   return `${mm}:${ss}`;
@@ -159,7 +166,7 @@ export function useCountdownDisplay(countdown: LiveCountdownState | null | undef
 
   return {
     active: true,
-    formatted: formatCountdownSeconds(remainingSec),
+    formatted: formatCountdownSeconds(remainingSec, countdown.format ?? 'mm_ss'),
     label: countdown.label,
     expired: remainingSec === 0,
   };
@@ -195,6 +202,28 @@ function AnnouncementBannerOverlay({
   );
 }
 
+const COUNTDOWN_POSITION_CLASSES = {
+  'top-right': 'top-6 right-6 items-end',
+  'top-left': 'top-6 left-6 items-start',
+  'bottom-right': 'bottom-6 right-6 items-end',
+  'bottom-left': 'bottom-6 left-6 items-start',
+  center: 'inset-0 items-center justify-center',
+} as const;
+
+const COUNTDOWN_SIZE_CLASSES = {
+  sm: 'text-xl sm:text-3xl',
+  md: 'text-3xl sm:text-5xl',
+  lg: 'text-5xl sm:text-7xl',
+  xl: 'text-6xl sm:text-8xl',
+} as const;
+
+const COUNTDOWN_STYLE_CLASSES = {
+  card: 'rounded-xl border border-white/15 bg-slate-950/85 px-6 py-3.5 text-white shadow-2xl backdrop-blur-md',
+  minimal: 'px-2 py-1 text-white drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)]',
+  pill: 'rounded-full border border-white/25 bg-black/80 px-8 py-3 text-white shadow-2xl backdrop-blur-md',
+  banner: 'rounded-none border-y-2 border-white/20 bg-slate-950/90 px-8 py-4 text-white shadow-2xl backdrop-blur-md',
+} as const;
+
 function CountdownBadgeOverlay({
   countdown,
   accentColor,
@@ -205,22 +234,28 @@ function CountdownBadgeOverlay({
   const timer = useCountdownDisplay(countdown);
   if (!timer.active || !countdown?.showOnMain) return null;
 
+  const position = countdown.position ?? 'top-right';
+  const size = countdown.size ?? 'md';
+  const styleVariant = countdown.style ?? 'card';
+
   return (
     <div
       data-testid="live-countdown-overlay"
-      className="pointer-events-none absolute top-6 right-6 z-25 flex flex-col items-end rounded-xl border border-white/15 bg-slate-950/85 px-6 py-3.5 text-white shadow-2xl backdrop-blur-md"
+      className={`pointer-events-none absolute z-25 flex flex-col ${COUNTDOWN_POSITION_CLASSES[position]}`}
     >
-      {timer.label && (
-        <span className="text-xs font-semibold uppercase tracking-widest opacity-80">
-          {timer.label}
+      <div className={`flex flex-col items-center ${COUNTDOWN_STYLE_CLASSES[styleVariant]}`}>
+        {timer.label && (
+          <span className="text-xs font-semibold uppercase tracking-widest opacity-80">
+            {timer.label}
+          </span>
+        )}
+        <span
+          style={{ color: timer.expired ? '#f87171' : accentColor }}
+          className={`font-mono font-bold tabular-nums ${COUNTDOWN_SIZE_CLASSES[size]}`}
+        >
+          {timer.formatted}
         </span>
-      )}
-      <span
-        style={{ color: timer.expired ? '#f87171' : accentColor }}
-        className="font-mono text-3xl font-bold tabular-nums sm:text-5xl"
-      >
-        {timer.formatted}
-      </span>
+      </div>
     </div>
   );
 }
@@ -940,14 +975,23 @@ export function OutputRenderer({
           outputMode === 'logo' ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        <p
-          style={{
-            textShadow: mainStyle.textShadow ? '0 3px 18px rgba(0,0,0,0.75)' : 'none',
-          }}
-          className="text-4xl font-semibold tracking-tight sm:text-6xl"
-        >
-          {state?.logoTitle || 'Cuelia'}
-        </p>
+        {state?.logoImageUrl ? (
+          <img
+            src={state.logoImageUrl}
+            alt={state?.logoTitle || 'Logo'}
+            referrerPolicy="no-referrer"
+            className="max-h-[70%] max-w-[75%] object-contain drop-shadow-2xl"
+          />
+        ) : (
+          <p
+            style={{
+              textShadow: mainStyle.textShadow ? '0 3px 18px rgba(0,0,0,0.75)' : 'none',
+            }}
+            className="text-4xl font-semibold tracking-tight sm:text-6xl"
+          >
+            {state?.logoTitle || 'Cuelia'}
+          </p>
+        )}
       </div>
 
       {/* Layer 3: Full Blackout Curtain (fades in smoothly over everything when outputMode === 'black') */}

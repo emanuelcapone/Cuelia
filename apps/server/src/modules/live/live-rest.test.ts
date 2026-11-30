@@ -326,4 +326,67 @@ it('projects countdown schedule items on go_live and imports full-format Bibles 
   });
   expect(pptRes.statusCode).toBe(201);
   expect(pptRes.json().asset.mimeType).toBe('application/vnd.ms-powerpoint');
+
+  // Cross-language Bible lookup: Italian reference on English Bible (John 3:16)
+  const crossLangPassageRes = await app.inject({
+    method: 'GET',
+    url: `/api/v1/bible/translations/${encodeURIComponent(webId)}/passage?ref=${encodeURIComponent('Giovanni 3:16')}`,
+    headers,
+  });
+  expect(crossLangPassageRes.statusCode).toBe(200);
+  expect(crossLangPassageRes.json().passage.verses[0]?.text).toContain('For God so loved the world.');
+
+  // Set logo image and verify state
+  const setLogoRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/live/commands',
+    headers,
+    payload: {
+      action: 'set_logo_image',
+      logoImageUrl: '/api/v1/media/asset_1/file?workspaceId=ws_1',
+    },
+  });
+  expect(setLogoRes.statusCode).toBe(200);
+  expect(setLogoRes.json().state.logoImageUrl).toBe('/api/v1/media/asset_1/file?workspaceId=ws_1');
+
+  const clearInvalidLogoRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/live/commands',
+    headers,
+    payload: {
+      action: 'set_logo_image',
+      logoImageUrl: 'https://evil.example/logo.png',
+    },
+  });
+  expect(clearInvalidLogoRes.statusCode).toBe(200);
+  expect(clearInvalidLogoRes.json().state.logoImageUrl).toBeNull();
+
+  // Set countdown with appearance options
+  const countdownRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/live/commands',
+    headers,
+    payload: {
+      action: 'set_countdown',
+      countdown: {
+        command: 'start',
+        durationSeconds: 180,
+        label: 'Inizio',
+        showOnMain: true,
+        showOnStage: true,
+        position: 'bottom-left',
+        size: 'lg',
+        format: 'hh_mm_ss',
+        style: 'pill',
+      },
+    },
+  });
+  expect(countdownRes.statusCode).toBe(200);
+  expect(countdownRes.json().state.countdown).toMatchObject({
+    active: true,
+    position: 'bottom-left',
+    size: 'lg',
+    format: 'hh_mm_ss',
+    style: 'pill',
+  });
 });

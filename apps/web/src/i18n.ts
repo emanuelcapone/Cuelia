@@ -558,6 +558,14 @@ export interface Messages {
   qrOpenLink: string;
   qrClose: string;
   qrRemoteAuthHint: string;
+  liveOrderOfServiceHeading: string;
+  liveLibraryTabSongs: string;
+  liveLibraryTabBible: string;
+  liveLibraryTabImages: string;
+  liveQuickBiblePlaceholder: string;
+  liveQuickBibleLookup: string;
+  liveQuickImagesPlaceholder: string;
+  liveQuickImagesEmpty: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -1205,6 +1213,14 @@ export const messages: Record<Locale, Messages> = {
     qrClose: 'Chiudi',
     qrRemoteAuthHint:
       'Nota: il Telecomando richiede l’accesso con un utente autorizzato (admin, operator o remote).',
+    liveOrderOfServiceHeading: 'Scaletta del culto',
+    liveLibraryTabSongs: 'Canti',
+    liveLibraryTabBible: 'Bibbia',
+    liveLibraryTabImages: 'Immagini',
+    liveQuickBiblePlaceholder: 'Passo (es. Giovanni 3:16-18)…',
+    liveQuickBibleLookup: 'Apri',
+    liveQuickImagesPlaceholder: 'Cerca immagini, video o PDF…',
+    liveQuickImagesEmpty: 'Nessun file media disponibile.',
   },
   en: {
     title: 'Cuelia',
@@ -1850,6 +1866,14 @@ export const messages: Record<Locale, Messages> = {
     qrClose: 'Close',
     qrRemoteAuthHint:
       'Note: Remote Control requires signing in with an authorized user (admin, operator, or remote).',
+    liveOrderOfServiceHeading: 'Order of Service',
+    liveLibraryTabSongs: 'Songs',
+    liveLibraryTabBible: 'Bibles',
+    liveLibraryTabImages: 'Images',
+    liveQuickBiblePlaceholder: 'Passage (e.g. Giovanni 3:16-18)…',
+    liveQuickBibleLookup: 'Open',
+    liveQuickImagesPlaceholder: 'Search images, videos, or PDFs…',
+    liveQuickImagesEmpty: 'No media files available.',
   },
 };
 

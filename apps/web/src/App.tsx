@@ -47,7 +47,7 @@ export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<WorkspaceSectionTab>('songs');
+  const [activeTab, setActiveTab] = useState<WorkspaceSectionTab>('live');
   const [directorSocket, setDirectorSocket] = useState<Socket | null>(null);
 
   const t = messages[locale];

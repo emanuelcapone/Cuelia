@@ -23,7 +23,9 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   await page.locator('#bootstrap-confirm').fill('password1234');
   await page.getByRole('button', { name: 'Crea amministratore e accedi' }).click();
 
-  // Default tab is Libreria canti: create and search a song in Spazio A.
+  // Default tab is Regia live (Quelea-style control room): verify Preview & Live panels, then open Libreria canti.
+  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Libreria canti' }).click();
   await expect(page.getByRole('heading', { name: 'Libreria canti' })).toBeVisible();
   await page.getByRole('button', { name: 'Nuovo canto' }).first().click();
   await page.locator('#song-title').fill('La Tua Bontà');

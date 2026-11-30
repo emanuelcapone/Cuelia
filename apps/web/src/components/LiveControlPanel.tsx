@@ -13,9 +13,12 @@ import {
   DEFAULT_SLIDE_LAYOUT,
   LIVE_OUTPUT_MODES,
   STT_PROVIDERS,
+  biblePassageToScheduleItem,
   generateScheduleItemSlides,
   isVideoMimeType,
+  mediaAssetToScheduleItem,
   type AutomationMode,
+  type BibleTranslationSummary,
   type ConnectedDisplay,
   type ImageFitMode,
   type LaunchLinkTarget,
@@ -34,6 +37,7 @@ import {
 import type { Messages } from '../i18n';
 import { LaunchQrModal } from './LaunchQrModal';
 import { apiFetch } from '../lib/auth-api';
+import { fetchBiblePassage, listBibleTranslations } from '../lib/bible-api';
 import { listMediaAssets } from '../lib/media-api';
 import { listSchedules } from '../lib/schedules-api';
 import { listSongs } from '../lib/songs-api';
@@ -138,6 +142,12 @@ export function LiveControlPanel({
   const [qrModalTarget, setQrModalTarget] = useState<LaunchLinkTarget | null>(null);
   const [themes, setThemes] = useState<PresentationTheme[]>([]);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [bibleTranslations, setBibleTranslations] = useState<BibleTranslationSummary[]>([]);
+  const [selectedBibleTranslationId, setSelectedBibleTranslationId] = useState<string>('');
+  const [bibleRefInput, setBibleRefInput] = useState<string>('');
+  const [bibleLoading, setBibleLoading] = useState<boolean>(false);
+  const [libraryTab, setLibraryTab] = useState<'songs' | 'bible' | 'media'>('songs');
+  const [mediaQuery, setMediaQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
   const [songQuery, setSongQuery] = useState('');
@@ -196,16 +206,20 @@ export function LiveControlPanel({
 
   const filteredSongs = useMemo(() => {
     const q = songQuery.trim().toLowerCase();
-    if (!q) return songs.slice(0, 8);
-    return songs
-      .filter(
-        (song) =>
-          song.title.toLowerCase().includes(q) ||
-          song.author.toLowerCase().includes(q) ||
-          song.tags.some((tag) => tag.toLowerCase().includes(q)),
-      )
-      .slice(0, 10);
+    if (!q) return songs;
+    return songs.filter(
+      (song) =>
+        song.title.toLowerCase().includes(q) ||
+        song.author.toLowerCase().includes(q) ||
+        song.tags.some((tag) => tag.toLowerCase().includes(q)),
+    );
   }, [songs, songQuery]);
+
+  const filteredMediaAssets = useMemo(() => {
+    const q = mediaQuery.trim().toLowerCase();
+    if (!q) return mediaAssets;
+    return mediaAssets.filter((asset) => asset.title.toLowerCase().includes(q));
+  }, [mediaAssets, mediaQuery]);
 
   const videoAssets = useMemo(
     () => mediaAssets.filter((a) => isVideoMimeType(a.mimeType)),
@@ -222,11 +236,12 @@ export function LiveControlPanel({
 
     async function loadInitial() {
       try {
-        const [scheduleRes, songRes, themeRes, mediaRes, liveRes] = await Promise.all([
+        const [scheduleRes, songRes, themeRes, mediaRes, bibleRes, liveRes] = await Promise.all([
           listSchedules({ workspaceId, includeArchived: false }),
           listSongs({ workspaceId, includeArchived: false }),
           listThemes(workspaceId),
           listMediaAssets(workspaceId),
+          listBibleTranslations(workspaceId),
           apiFetch<{ state: LiveStateSnapshot; displays: ConnectedDisplay[] }>(
             `/api/v1/live/state?workspaceId=${encodeURIComponent(workspaceId)}`,
           ),
@@ -236,6 +251,10 @@ export function LiveControlPanel({
         setSongs(songRes.songs);
         setThemes(themeRes);
         setMediaAssets(mediaRes);
+        setBibleTranslations(bibleRes);
+        setSelectedBibleTranslationId((current) =>
+          current && bibleRes.some((tr) => tr.id === current) ? current : (bibleRes[0]?.id ?? ''),
+        );
         const firstSchedule = scheduleRes.schedules[0] ?? null;
         setSelectedScheduleId(firstSchedule?.id ?? '');
         if (firstSchedule && firstSchedule.items[0]) {
@@ -676,8 +695,45 @@ export function LiveControlPanel({
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   }
 
+  function formatScheduleItemIcon(kind: ScheduleItem['kind']): string {
+    switch (kind) {
+      case 'song':
+        return '♪';
+      case 'bible':
+        return '📖';
+      case 'image':
+        return '🖼';
+      case 'video':
+        return '🎬';
+      case 'presentation':
+        return '📄';
+      default:
+        return '✎';
+    }
+  }
+
+  async function handleQuickBibleLookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const ref = bibleRefInput.trim();
+    if (!ref || !selectedBibleTranslationId) return;
+    setBibleLoading(true);
+    setErrorText(null);
+    try {
+      const passage = await fetchBiblePassage({
+        translationId: selectedBibleTranslationId,
+        workspaceId,
+        ref,
+      });
+      setPreviewItem(biblePassageToScheduleItem(passage));
+      setPreviewSlideIndex(0);
+    } catch {
+      setErrorText(t.bibleNotFoundError);
+    } finally {
+      setBibleLoading(false);
+    }
+  }
+
   const currentLiveSlide = liveState ? (liveState.slides[liveState.slideIndex] ?? null) : null;
-  const nextLiveSlide = liveState ? (liveState.slides[liveState.slideIndex + 1] ?? null) : null;
   const currentPreviewSlide = previewSlides[previewSlideIndex] ?? null;
   const liveMode: LiveOutputMode = liveState?.outputMode ?? 'normal';
 
@@ -698,14 +754,22 @@ export function LiveControlPanel({
         </p>
       )}
 
-      {/* Main studio split: Left Source Rail + Right Dual Preview/Live Monitors */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[290px_1fr]">
-        {/* Left rail: Active schedule + quick library lookup */}
-        <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      {/* Quelea-style 3-column control room: Order of Service + Library | Preview | Live */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)_minmax(0,1fr)]">
+        {/* Column 1: Order of Service (top) + Tabbed Library (bottom) */}
+        <aside className="flex flex-col justify-between gap-4 rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+          {/* Top pane: Order of Service / Schedule */}
           <div className="space-y-2">
-            <label htmlFor="live-schedule-select" className="block text-xs font-semibold">
-              {t.liveScheduleSelectLabel}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="live-schedule-select" className="text-xs font-semibold">
+                {t.liveOrderOfServiceHeading}
+              </label>
+              {selectedSchedule && (
+                <span className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                  {selectedSchedule.items.length}
+                </span>
+              )}
+            </div>
             {loading ? (
               <p className="text-xs text-slate-500 dark:text-slate-400">{t.loading}</p>
             ) : schedules.length === 0 ? (
@@ -721,7 +785,7 @@ export function LiveControlPanel({
                   setPreviewItem(found?.items[0] ?? null);
                   setPreviewSlideIndex(0);
                 }}
-                className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-sm dark:border-slate-700"
+                className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs font-medium dark:border-slate-700"
               >
                 {schedules.map((sch) => (
                   <option key={sch.id} value={sch.id}>
@@ -731,816 +795,989 @@ export function LiveControlPanel({
                 ))}
               </select>
             )}
+
+            {selectedSchedule && (
+              <div className="max-h-[250px] overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1 dark:border-slate-800 dark:bg-slate-950/50">
+                {selectedSchedule.items.length === 0 ? (
+                  <p className="px-2 py-3 text-xs text-slate-500 dark:text-slate-400">
+                    {t.scheduleEmptyItems}
+                  </p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {selectedSchedule.items.map((item, idx) => {
+                      const isPreviewed = previewItem?.id === item.id;
+                      const isLive = liveState?.itemId === item.id;
+                      const slideCount = generateScheduleItemSlides(item).length;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPreviewItem(item);
+                              setPreviewSlideIndex(0);
+                            }}
+                            onDoubleClick={() => {
+                              if (!canControlLive) return;
+                              sendCommand({
+                                action: 'go_live',
+                                scheduleId: selectedSchedule.id,
+                                scheduleTitle: selectedSchedule.title,
+                                item,
+                                slideIndex: 0,
+                              });
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors ${
+                              isPreviewed
+                                ? 'bg-sky-100 text-sky-950 dark:bg-sky-900/50 dark:text-sky-100'
+                                : 'hover:bg-slate-200/70 dark:hover:bg-slate-800/70'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                aria-hidden="true"
+                                className="shrink-0 text-xs text-slate-500 dark:text-slate-400"
+                              >
+                                {formatScheduleItemIcon(item.kind)}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-medium">
+                                  <span className="mr-1 text-[11px] text-slate-400 tabular-nums">
+                                    {idx + 1}.
+                                  </span>
+                                  {item.title}
+                                </p>
+                                <p className="truncate text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
+                                  {item.subtitle || t.scheduleItemKinds[item.kind]} · {slideCount}{' '}
+                                  {t.slideCountLabel}
+                                </p>
+                              </div>
+                            </div>
+                            {isLive && (
+                              <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                LIVE
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
 
-          {selectedSchedule && (
-            <div className="space-y-1.5 border-t border-slate-200 pt-3 dark:border-slate-800">
-              {selectedSchedule.items.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">{t.scheduleEmptyItems}</p>
-              ) : (
-                <ul className="space-y-1">
-                  {selectedSchedule.items.map((item, idx) => {
-                    const isPreviewed = previewItem?.id === item.id;
-                    const isLive = liveState?.itemId === item.id;
-                    const slideCount = generateScheduleItemSlides(item).length;
-                    return (
-                      <li key={item.id}>
+          {/* Bottom pane: Quelea-style Tabbed Library (Songs | Bibles | Images) */}
+          <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div className="flex border-b border-slate-200 text-xs dark:border-slate-800" role="tablist">
+              {(
+                [
+                  ['songs', t.liveLibraryTabSongs],
+                  ['bible', t.liveLibraryTabBible],
+                  ['media', t.liveLibraryTabImages],
+                ] as const
+              ).map(([tabId, label]) => {
+                const active = libraryTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setLibraryTab(tabId)}
+                    className={`-mb-px border-b-2 px-3 py-1.5 font-medium transition-colors ${
+                      active
+                        ? 'border-sky-600 text-sky-700 dark:border-sky-400 dark:text-sky-300'
+                        : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {libraryTab === 'songs' && (
+              <div className="space-y-1.5">
+                <input
+                  type="search"
+                  aria-label={t.liveQuickSongsPlaceholder}
+                  placeholder={t.liveQuickSongsPlaceholder}
+                  value={songQuery}
+                  onChange={(e) => setSongQuery(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                />
+                <ul className="max-h-[240px] space-y-0.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1 dark:border-slate-800 dark:bg-slate-950/50">
+                  {filteredSongs.map((song) => (
+                    <li key={song.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewItem(songToQuickScheduleItem(song));
+                          setPreviewSlideIndex(0);
+                        }}
+                        onDoubleClick={() => {
+                          if (!canControlLive) return;
+                          sendCommand({
+                            action: 'go_live',
+                            item: songToQuickScheduleItem(song),
+                            slideIndex: 0,
+                          });
+                        }}
+                        className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                      >
+                        <span className="truncate font-medium">
+                          <span aria-hidden="true" className="mr-1.5 text-slate-400">
+                            ♪
+                          </span>
+                          {song.title}
+                        </span>
+                        {song.musicalKey && (
+                          <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                            {song.musicalKey}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {libraryTab === 'bible' && (
+              <form onSubmit={(e) => void handleQuickBibleLookup(e)} className="space-y-2">
+                {bibleTranslations.length > 0 && (
+                  <select
+                    aria-label={t.navBible}
+                    value={selectedBibleTranslationId}
+                    onChange={(e) => setSelectedBibleTranslationId(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-transparent px-2 py-1.5 text-xs dark:border-slate-700"
+                  >
+                    {bibleTranslations.map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.code} · {tr.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    aria-label={t.liveQuickBiblePlaceholder}
+                    placeholder={t.liveQuickBiblePlaceholder}
+                    value={bibleRefInput}
+                    onChange={(e) => setBibleRefInput(e.target.value)}
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  />
+                  <button
+                    type="submit"
+                    disabled={bibleLoading || !selectedBibleTranslationId}
+                    className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                  >
+                    {t.liveQuickBibleLookup}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {libraryTab === 'media' && (
+              <div className="space-y-1.5">
+                <input
+                  type="search"
+                  aria-label={t.liveQuickImagesPlaceholder}
+                  placeholder={t.liveQuickImagesPlaceholder}
+                  value={mediaQuery}
+                  onChange={(e) => setMediaQuery(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                />
+                {filteredMediaAssets.length === 0 ? (
+                  <p className="rounded-md border border-dashed border-slate-300 px-2.5 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                    {t.liveQuickImagesEmpty}
+                  </p>
+                ) : (
+                  <ul className="max-h-[240px] space-y-0.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1 dark:border-slate-800 dark:bg-slate-950/50">
+                    {filteredMediaAssets.map((asset) => (
+                      <li key={asset.id}>
                         <button
                           type="button"
                           onClick={() => {
-                            setPreviewItem(item);
+                            setPreviewItem(mediaAssetToScheduleItem(asset));
                             setPreviewSlideIndex(0);
                           }}
-                          className={`flex w-full items-baseline justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-colors ${
-                            isPreviewed
-                              ? 'border-sky-500 bg-sky-50/70 dark:bg-sky-950/40'
-                              : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                          }`}
+                          onDoubleClick={() => {
+                            if (!canControlLive) return;
+                            sendCommand({
+                              action: 'go_live',
+                              item: mediaAssetToScheduleItem(asset),
+                              slideIndex: 0,
+                            });
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
                         >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              <span className="mr-1.5 text-xs text-slate-400 tabular-nums">
-                                {idx + 1}.
-                              </span>
-                              {item.title}
-                            </p>
-                            <p className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                              {t.scheduleItemKinds[item.kind]} · {slideCount} {t.slideCountLabel}
-                            </p>
-                          </div>
-                          {isLive && (
-                            <span className="shrink-0 text-[11px] font-semibold text-red-600 dark:text-red-400">
-                              {t.liveOnAirTitle}
+                          <span className="truncate font-medium">
+                            <span aria-hidden="true" className="mr-1.5">
+                              {isVideoMimeType(asset.mimeType)
+                                ? '🎬'
+                                : asset.mimeType === 'application/pdf'
+                                  ? '📄'
+                                  : '🖼'}
                             </span>
-                          )}
+                            {asset.title}
+                          </span>
                         </button>
                       </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {/* Quick library lookup so operators can cue any song without editing the schedule */}
-          <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <h3 className="text-xs font-semibold">{t.liveQuickSongsHeading}</h3>
-            <input
-              type="search"
-              aria-label={t.liveQuickSongsPlaceholder}
-              placeholder={t.liveQuickSongsPlaceholder}
-              value={songQuery}
-              onChange={(e) => setSongQuery(e.target.value)}
-              className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-            />
-            {filteredSongs.length > 0 && (
-              <ul className="max-h-48 space-y-1 overflow-y-auto">
-                {filteredSongs.map((song) => (
-                  <li key={song.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewItem(songToQuickScheduleItem(song));
-                        setPreviewSlideIndex(0);
-                      }}
-                      className="flex w-full items-baseline justify-between gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <span className="truncate font-medium">{song.title}</span>
-                      {song.musicalKey && (
-                        <span className="shrink-0 text-slate-500 dark:text-slate-400">
-                          {song.musicalKey}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </div>
         </aside>
 
-        {/* Right: Dual Studio Monitors (Preview vs Live) */}
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* PREVIEW MONITOR (strictly independent of Live) */}
-            <section
-              aria-label={t.livePreviewTitle}
-              className="flex flex-col space-y-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold tracking-wide text-sky-700 dark:text-sky-400">
-                    {t.livePreviewTitle}
-                  </p>
-                  <h3 className="truncate text-base font-semibold">
-                    {previewItem?.title || '—'}
-                  </h3>
+        {/* Column 2: PREVIEW (Quelea-style: slide list on top, 16:9 canvas below) */}
+        <section
+          aria-label={t.livePreviewTitle}
+          className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-slate-800">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold tracking-wide text-sky-700 uppercase dark:text-sky-400">
+                  {t.livePreviewTitle}
+                </p>
+                <h3 className="truncate text-sm font-semibold">
+                  {previewItem?.title || '—'}
+                </h3>
+              </div>
+
+              {canControlLive && (
+                <button
+                  type="button"
+                  disabled={!previewItem}
+                  onClick={handleGoLive}
+                  className="whitespace-nowrap rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                >
+                  {t.liveGoLiveButton}
+                </button>
+              )}
+            </div>
+
+            {/* Quelea-style vertical slide/verse list */}
+            <div className="h-[260px] overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1.5 dark:border-slate-800 dark:bg-slate-950/50">
+              {previewSlides.length === 0 ? (
+                <div className="flex h-full items-center justify-center px-3 text-center text-xs text-slate-400">
+                  {t.livePreviewEmptyMessage}
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {previewSlides.map((slide, idx) => {
+                    const selected = idx === previewSlideIndex;
+                    return (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        onClick={() => setPreviewSlideIndex(idx)}
+                        onDoubleClick={() => {
+                          if (!canControlLive || !previewItem) return;
+                          sendCommand({
+                            action: 'go_live',
+                            scheduleId: selectedSchedule?.id ?? null,
+                            scheduleTitle: selectedSchedule?.title ?? '',
+                            item: previewItem,
+                            slideIndex: idx,
+                          });
+                        }}
+                        className={`w-full rounded border px-2.5 py-2 text-left text-xs transition-colors ${
+                          selected
+                            ? 'border-sky-500 bg-sky-50/90 dark:bg-sky-950/60'
+                            : 'border-transparent hover:border-slate-200 hover:bg-white/70 dark:hover:border-slate-800 dark:hover:bg-slate-900/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-sky-700 dark:text-sky-400">
+                            {slide.sectionLabel || `#${idx + 1}`}
+                          </span>
+                          <span className="text-[10px] text-slate-400 tabular-nums">#{idx + 1}</span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-800 dark:text-slate-200">
+                          {slide.text}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {previewSlides.length > 0 && (
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <button
+                  type="button"
+                  disabled={previewSlideIndex <= 0}
+                  onClick={() => setPreviewSlideIndex((i) => Math.max(0, i - 1))}
+                  className="rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {t.slidePrev}
+                </button>
+                <span className="tabular-nums text-slate-500 dark:text-slate-400">
+                  {previewSlideIndex + 1} / {previewSlides.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={previewSlideIndex >= previewSlides.length - 1}
+                  onClick={() =>
+                    setPreviewSlideIndex((i) => Math.min(previewSlides.length - 1, i + 1))
+                  }
+                  className="rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {t.slideNext}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Preview 16:9 canvas at bottom (Quelea-style) */}
+          <div className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-black p-4 text-white">
+            {previewItem?.backgroundVideoUrl &&
+              !currentPreviewSlide?.imageUrl &&
+              !currentPreviewSlide?.videoUrl &&
+              !currentPreviewSlide?.pdfUrl && (
+                <>
+                  <video
+                    key={previewItem.backgroundVideoUrl}
+                    src={previewItem.backgroundVideoUrl}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-slate-950/45" />
+                </>
+              )}
+            {currentPreviewSlide?.imageUrl ? (
+              <>
+                <img
+                  src={currentPreviewSlide.imageUrl}
+                  alt={currentPreviewSlide.text || previewItem?.title || ''}
+                  referrerPolicy="no-referrer"
+                  className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
+                />
+                <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                  <span className="rounded bg-black/55 px-1.5 py-0.5">
+                    {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                  </span>
+                  {previewSlides.length > 0 && (
+                    <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                      {previewSlideIndex + 1} / {previewSlides.length}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : currentPreviewSlide?.videoUrl ? (
+              <>
+                <video
+                  key={currentPreviewSlide.videoUrl}
+                  src={currentPreviewSlide.videoUrl}
+                  controls
+                  muted
+                  playsInline
+                  className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
+                />
+                <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
+                  <span className="rounded bg-black/55 px-1.5 py-0.5">
+                    {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                  </span>
+                  {previewSlides.length > 0 && (
+                    <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                      {previewSlideIndex + 1} / {previewSlides.length}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : currentPreviewSlide?.pdfUrl ? (
+              <>
+                <iframe
+                  key={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}`}
+                  src={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
+                  title={currentPreviewSlide.text || previewItem?.title || 'PDF'}
+                  className="absolute inset-0 h-full w-full border-0 bg-white"
+                />
+                <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
+                  <span className="rounded bg-black/65 px-1.5 py-0.5">
+                    {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                  </span>
+                  {previewSlides.length > 0 && (
+                    <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
+                      {previewSlideIndex + 1} / {previewSlides.length}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="relative z-10 flex min-h-[1rem] items-center justify-between text-[11px] text-slate-400">
+                  <span>{currentPreviewSlide?.sectionLabel ?? ''}</span>
+                  {previewSlides.length > 0 && (
+                    <span className="tabular-nums">
+                      {previewSlideIndex + 1} / {previewSlides.length}
+                    </span>
+                  )}
                 </div>
 
-                {canControlLive && (
+                <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
+                  {currentPreviewSlide ? (
+                    <>
+                      <p className="whitespace-pre-line text-base font-semibold leading-snug text-white drop-shadow sm:text-lg">
+                        {currentPreviewSlide.text}
+                      </p>
+                      {currentPreviewSlide.secondaryText && (
+                        <p className="mt-2 whitespace-pre-line text-xs italic text-amber-200/95">
+                          {currentPreviewSlide.secondaryText}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-xs text-slate-400">{t.livePreviewEmptyMessage}</p>
+                  )}
+                </div>
+
+                <div className="relative z-10 min-h-[1rem] text-right text-[11px] text-slate-400">
+                  {previewItem?.subtitle ?? ''}
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Column 3: LIVE (Quelea-style: slide list on top, 16:9 canvas below) */}
+        <section
+          aria-label={t.liveOnAirTitle}
+          className="flex flex-col justify-between gap-3 rounded-lg border border-red-500/40 bg-white p-3.5 dark:border-red-500/40 dark:bg-slate-900"
+        >
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-slate-800">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold tracking-wide text-red-600 uppercase dark:text-red-400">
+                  {t.liveOnAirTitle} · {t.liveModes[liveMode]}
+                </p>
+                <h3 className="truncate text-sm font-semibold">
+                  {liveState?.itemTitle || '—'}
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
+                  {LIVE_OUTPUT_MODES.map((mode) => {
+                    const active = liveMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={!canControlLive}
+                        onClick={() => toggleOutputMode(mode)}
+                        className={`rounded px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                          active
+                            ? mode === 'normal'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-amber-600 text-white'
+                            : 'text-slate-700 hover:bg-white/70 dark:text-slate-200 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {t.liveModes[mode]}
+                      </button>
+                    );
+                  })}
+                </div>
+                {canControlLive && liveState?.itemId && (
                   <button
                     type="button"
-                    disabled={!previewItem}
-                    onClick={handleGoLive}
-                    className="whitespace-nowrap rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                    onClick={() => sendCommand({ action: 'clear_live' })}
+                    className="rounded border border-red-400/60 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-500/10 dark:text-red-300"
                   >
-                    {t.liveGoLiveButton}
+                    {t.liveClearLiveButton}
                   </button>
                 )}
               </div>
+            </div>
 
-              {/* Preview 16:9 canvas */}
-              <div className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-slate-950 p-5 text-white">
-                {previewItem?.backgroundVideoUrl &&
-                  !currentPreviewSlide?.imageUrl &&
-                  !currentPreviewSlide?.videoUrl &&
-                  !currentPreviewSlide?.pdfUrl && (
+            {/* Quelea-style vertical live slide list */}
+            <div className="h-[260px] overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1.5 dark:border-slate-800 dark:bg-slate-950/50">
+              {!liveState || liveState.slides.length === 0 ? (
+                <div className="flex h-full items-center justify-center px-3 text-center text-xs text-slate-400">
+                  {t.liveIdleMessage}
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {liveState.slides.map((slide, idx) => {
+                    const active = idx === liveState.slideIndex;
+                    return (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        disabled={!canControlLive}
+                        onClick={() => sendCommand({ action: 'goto', slideIndex: idx })}
+                        className={`w-full rounded border px-2.5 py-2 text-left text-xs transition-colors ${
+                          active
+                            ? 'border-red-500 bg-red-50/80 dark:bg-red-950/50'
+                            : 'border-transparent hover:border-slate-200 hover:bg-white/70 dark:hover:border-slate-800 dark:hover:bg-slate-900/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-sky-700 dark:text-sky-400">
+                            {slide.sectionLabel || `#${idx + 1}`}
+                          </span>
+                          <span className="text-[10px] text-slate-400 tabular-nums">#{idx + 1}</span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-800 dark:text-slate-200">
+                          {slide.text}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Live Prev / Next transport */}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                disabled={!canControlLive || !liveState || liveState.slideIndex <= 0}
+                onClick={() => sendCommand({ action: 'prev' })}
+                className="rounded-md border border-slate-300 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                {t.slidePrev} ({formatKeyBadge(shortcuts.prev)})
+              </button>
+              <span className="tabular-nums text-slate-500 dark:text-slate-400">
+                {liveState && liveState.slides.length > 0
+                  ? `${liveState.slideIndex + 1} / ${liveState.slides.length}`
+                  : '0 / 0'}
+              </span>
+              <button
+                type="button"
+                disabled={
+                  !canControlLive ||
+                  !liveState ||
+                  liveState.slides.length === 0 ||
+                  liveState.slideIndex >= liveState.slides.length - 1
+                }
+                onClick={() => sendCommand({ action: 'next' })}
+                className="rounded-md bg-slate-900 px-3 py-1 font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              >
+                {t.slideNext} ({formatKeyBadge(shortcuts.next)})
+              </button>
+            </div>
+          </div>
+
+          {/* Live 16:9 canvas at bottom (Quelea-style) */}
+          {(() => {
+            const style = liveState?.activeTheme?.mainStyle;
+            const fadeMs = style?.fadeDurationMs ?? 600;
+            const activeBgVideoUrl =
+              liveState?.backgroundVideoUrl ??
+              (style?.backgroundType === 'video' ? style.backgroundImageUrl : null);
+            const activeBgImageUrl =
+              !activeBgVideoUrl && style?.backgroundType === 'image'
+                ? style.backgroundImageUrl
+                : null;
+
+            return (
+              <div
+                className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-black p-4 text-white"
+                style={
+                  style
+                    ? {
+                        background:
+                          style.backgroundType === 'gradient'
+                            ? `linear-gradient(135deg, ${style.backgroundColor}, ${style.backgroundGradientEnd})`
+                            : style.backgroundColor,
+                        color: style.textColor,
+                        fontFamily: FONT_FAMILY_STACKS[style.fontFamily] ?? FONT_FAMILY_STACKS.sans,
+                        fontWeight: FONT_WEIGHT_VALUES[style.fontWeight ?? 'semibold'],
+                        fontStyle: style.fontItalic ? 'italic' : 'normal',
+                        letterSpacing: LETTER_SPACING_VALUES[style.letterSpacing ?? 'normal'],
+                      }
+                    : undefined
+                }
+              >
+                {activeBgVideoUrl &&
+                  !currentLiveSlide?.imageUrl &&
+                  !currentLiveSlide?.videoUrl &&
+                  !currentLiveSlide?.pdfUrl && (
                     <>
                       <video
-                        key={previewItem.backgroundVideoUrl}
-                        src={previewItem.backgroundVideoUrl}
+                        key={activeBgVideoUrl}
+                        src={activeBgVideoUrl}
                         autoPlay
                         loop
                         muted
                         playsInline
                         className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                       />
-                      <div className="pointer-events-none absolute inset-0 bg-slate-950/45" />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-black"
+                        style={{ opacity: style?.overlayOpacity ?? 0.45 }}
+                      />
                     </>
                   )}
-                {currentPreviewSlide?.imageUrl ? (
-                  <>
-                    <img
-                      src={currentPreviewSlide.imageUrl}
-                      alt={currentPreviewSlide.text || previewItem?.title || ''}
-                      referrerPolicy="no-referrer"
-                      className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
-                    />
-                    <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
-                      <span className="rounded bg-black/55 px-1.5 py-0.5">
-                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
-                      </span>
-                      {previewSlides.length > 0 && (
-                        <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
-                          {previewSlideIndex + 1} / {previewSlides.length}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : currentPreviewSlide?.videoUrl ? (
-                  <>
-                    <video
-                      key={currentPreviewSlide.videoUrl}
-                      src={currentPreviewSlide.videoUrl}
-                      controls
-                      muted
-                      playsInline
-                      className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
-                    />
-                    <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
-                      <span className="rounded bg-black/55 px-1.5 py-0.5">
-                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
-                      </span>
-                      {previewSlides.length > 0 && (
-                        <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
-                          {previewSlideIndex + 1} / {previewSlides.length}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : currentPreviewSlide?.pdfUrl ? (
-                  <>
-                    <iframe
-                      key={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}`}
-                      src={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
-                      title={currentPreviewSlide.text || previewItem?.title || 'PDF'}
-                      className="absolute inset-0 h-full w-full border-0 bg-white"
-                    />
-                    <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
-                      <span className="rounded bg-black/65 px-1.5 py-0.5">
-                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
-                      </span>
-                      {previewSlides.length > 0 && (
-                        <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
-                          {previewSlideIndex + 1} / {previewSlides.length}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="relative z-10 flex min-h-[1rem] items-center justify-between text-[11px] text-slate-400">
-                      <span>{currentPreviewSlide?.sectionLabel ?? ''}</span>
-                      {previewSlides.length > 0 && (
-                        <span className="tabular-nums">
-                          {previewSlideIndex + 1} / {previewSlides.length}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
-                      {currentPreviewSlide ? (
-                        <>
-                          <p className="whitespace-pre-line text-lg font-semibold leading-snug text-white drop-shadow sm:text-xl">
-                            {currentPreviewSlide.text}
-                          </p>
-                          {currentPreviewSlide.secondaryText && (
-                            <p className="mt-2 whitespace-pre-line text-xs italic text-amber-200/95">
-                              {currentPreviewSlide.secondaryText}
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <p className="text-xs text-slate-400">{t.livePreviewEmptyMessage}</p>
-                      )}
-                    </div>
-
-                    <div className="relative z-10 min-h-[1rem] text-right text-[11px] text-slate-400">
-                      {previewItem?.subtitle ?? ''}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Preview slide navigation & thumbnails */}
-              {previewSlides.length > 0 && (
-                <>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <button
-                      type="button"
-                      disabled={previewSlideIndex <= 0}
-                      onClick={() => setPreviewSlideIndex((i) => Math.max(0, i - 1))}
-                      className="rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                    >
-                      {t.slidePrev}
-                    </button>
-                    <span className="tabular-nums text-slate-500 dark:text-slate-400">
-                      {previewSlideIndex + 1} / {previewSlides.length}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={previewSlideIndex >= previewSlides.length - 1}
-                      onClick={() =>
-                        setPreviewSlideIndex((i) => Math.min(previewSlides.length - 1, i + 1))
-                      }
-                      className="rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                    >
-                      {t.slideNext}
-                    </button>
-                  </div>
-
-                  <div className="grid max-h-44 grid-cols-2 gap-1.5 overflow-y-auto">
-                    {previewSlides.map((slide, idx) => (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        onClick={() => setPreviewSlideIndex(idx)}
-                        className={`rounded border p-2 text-left text-xs transition-colors ${
-                          idx === previewSlideIndex
-                            ? 'border-sky-500 bg-sky-50/70 dark:bg-sky-950/50'
-                            : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
-                        }`}
-                      >
-                        <p className="flex justify-between text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-                          <span className="truncate">{slide.sectionLabel ?? ''}</span>
-                          <span>#{idx + 1}</span>
-                        </p>
-                        <p className="mt-1 line-clamp-2 whitespace-pre-line text-slate-800 dark:text-slate-200">
-                          {slide.text}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </section>
-
-            {/* LIVE MONITOR (authoritative projection state) */}
-            <section
-              aria-label={t.liveOnAirTitle}
-              className="flex flex-col space-y-4 rounded-lg border border-red-500/40 bg-white p-4 dark:border-red-500/40 dark:bg-slate-900"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-                    {t.liveOnAirTitle} · {t.liveModes[liveMode]}
-                  </p>
-                  <h3 className="truncate text-base font-semibold">
-                    {liveState?.itemTitle || '—'}
-                  </h3>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {canControlLive && (
+                {activeBgImageUrl &&
+                  !currentLiveSlide?.imageUrl &&
+                  !currentLiveSlide?.videoUrl &&
+                  !currentLiveSlide?.pdfUrl && (
                     <>
-                      <label className="flex items-center gap-1.5 text-xs">
-                        <span className="sr-only">{t.liveThemeLabel}</span>
-                        <select
-                          aria-label={t.liveThemeLabel}
-                          value={liveState?.activeTheme?.id ?? ''}
-                          onChange={(e) =>
-                            sendCommand({
-                              action: 'set_theme',
-                              themeId: e.target.value || null,
-                            })
-                          }
-                          className="max-w-[150px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-                        >
-                          <option value="">{t.liveThemeBuiltinDefault}</option>
-                          {themes.map((th) => (
-                            <option key={th.id} value={th.id}>
-                              {th.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {videoAssets.length > 0 && (
-                        <label className="flex items-center gap-1.5 text-xs">
-                          <span className="sr-only">{t.liveBackgroundVideoLabel}</span>
-                          <select
-                            aria-label={t.liveBackgroundVideoLabel}
-                            value={liveState?.backgroundVideoUrl ?? ''}
-                            onChange={(e) =>
-                              sendCommand({
-                                action: 'set_background_video',
-                                backgroundVideoUrl: e.target.value || null,
-                              })
-                            }
-                            className="max-w-[150px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-                          >
-                            <option value="">{t.liveBackgroundVideoNone}</option>
-                            {videoAssets.map((vid) => (
-                              <option key={vid.id} value={vid.url}>
-                                🎬 {vid.title}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          sendCommand({
-                            action: 'set_subtitles',
-                            showSubtitles: !(liveState?.showSubtitles ?? true),
-                          })
-                        }
-                        className={`rounded border px-2.5 py-1 text-xs font-medium ${
-                          (liveState?.showSubtitles ?? true)
-                            ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                            : 'border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                      <img
+                        src={activeBgImageUrl}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-black"
+                        style={{ opacity: style?.overlayOpacity ?? 0.45 }}
+                      />
+                    </>
+                  )}
+
+                <div
+                  className="relative z-10 flex h-full w-full flex-col justify-between transition-opacity ease-in-out"
+                  style={{
+                    opacity: liveMode === 'normal' ? 1 : 0,
+                    transitionDuration: `${fadeMs}ms`,
+                  }}
+                >
+                  {currentLiveSlide?.imageUrl ? (
+                    <>
+                      <img
+                        src={currentLiveSlide.imageUrl}
+                        alt={currentLiveSlide.text || liveState?.itemTitle || ''}
+                        referrerPolicy="no-referrer"
+                        className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
+                      />
+                      <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                        <span className="rounded bg-black/55 px-1.5 py-0.5">
+                          {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
+                        </span>
+                        {liveState && liveState.slides.length > 0 && (
+                          <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                            {liveState.slideIndex + 1} / {liveState.slides.length}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : currentLiveSlide?.videoUrl ? (
+                    <>
+                      <video
+                        key={`${currentLiveSlide.videoUrl}-${liveState?.videoPlayback?.commandSeq ?? 0}`}
+                        src={currentLiveSlide.videoUrl}
+                        autoPlay={liveState?.videoPlayback?.playing ?? true}
+                        loop={liveState?.videoPlayback?.loop ?? false}
+                        muted
+                        playsInline
+                        className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
+                      />
+                      <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                        <span className="rounded bg-black/55 px-1.5 py-0.5">
+                          🎬 {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
+                        </span>
+                        {liveState && liveState.slides.length > 0 && (
+                          <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                            {liveState.slideIndex + 1} / {liveState.slides.length}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : currentLiveSlide?.pdfUrl ? (
+                    <>
+                      <iframe
+                        key={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}`}
+                        src={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
+                        title={currentLiveSlide.text || liveState?.itemTitle || 'PDF'}
+                        className="absolute inset-0 h-full w-full border-0 bg-white"
+                      />
+                      <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                        <span className="rounded bg-black/65 px-1.5 py-0.5">
+                          {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
+                        </span>
+                        {liveState && liveState.slides.length > 0 && (
+                          <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
+                            {liveState.slideIndex + 1} / {liveState.slides.length}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex min-h-[1rem] items-center justify-between text-[11px] opacity-75">
+                        <span>{currentLiveSlide?.sectionLabel ?? ''}</span>
+                        {liveState && liveState.slides.length > 0 && (
+                          <span className="tabular-nums">
+                            {liveState.slideIndex + 1} / {liveState.slides.length}
+                          </span>
+                        )}
+                      </div>
+
+                      <div
+                        className={`flex flex-1 flex-col items-center text-center ${
+                          VERTICAL_ALIGN_CLASSES[style?.verticalAlign ?? 'center']
                         }`}
                       >
-                        {t.liveSubtitlesToggleLabel}:{' '}
-                        {(liveState?.showSubtitles ?? true)
-                          ? t.liveSubtitlesActive
-                          : t.liveSubtitlesHidden}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowShortcuts((v) => !v)}
-                        className="rounded border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                      >
-                        {t.liveShortcutsToggle}
-                      </button>
-                      {liveState?.itemId && (
-                        <button
-                          type="button"
-                          onClick={() => sendCommand({ action: 'clear_live' })}
-                          className="rounded border border-red-400/60 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-500/10 dark:text-red-300"
-                        >
-                          {t.liveClearLiveButton}
-                        </button>
-                      )}
+                        {currentLiveSlide ? (
+                          <>
+                            <p
+                              className="whitespace-pre-line text-base leading-snug sm:text-lg"
+                              style={{
+                                textShadow: style?.textShadow
+                                  ? '0 2px 12px rgba(0,0,0,0.75)'
+                                  : 'none',
+                              }}
+                            >
+                              {currentLiveSlide.text}
+                            </p>
+                            {(liveState?.showSubtitles ?? true) &&
+                              currentLiveSlide.secondaryText && (
+                                <p className="mt-2 whitespace-pre-line text-xs italic opacity-85">
+                                  {currentLiveSlide.secondaryText}
+                                </p>
+                              )}
+                          </>
+                        ) : (
+                          <p className="text-xs opacity-70">{t.liveIdleMessage}</p>
+                        )}
+                      </div>
+
+                      <div className="min-h-[1rem] text-right text-[11px] opacity-75">
+                        {liveState?.itemSubtitle ?? ''}
+                      </div>
                     </>
                   )}
                 </div>
+
+                <div
+                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center transition-opacity ease-in-out"
+                  style={{
+                    opacity: liveMode === 'clear' ? 1 : 0,
+                    transitionDuration: `${fadeMs}ms`,
+                  }}
+                >
+                  <span className="rounded bg-black/45 px-2.5 py-1 text-xs font-medium text-slate-200">
+                    {t.liveModes.clear}
+                  </span>
+                </div>
+
+                <div
+                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center transition-opacity ease-in-out"
+                  style={{
+                    opacity: liveMode === 'logo' ? 1 : 0,
+                    transitionDuration: `${fadeMs}ms`,
+                  }}
+                >
+                  <p className="text-xl font-semibold tracking-tight drop-shadow">
+                    {liveState?.logoTitle || workspaceName}
+                  </p>
+                </div>
+
+                <div
+                  className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black transition-opacity ease-in-out"
+                  style={{
+                    opacity: liveMode === 'black' ? 1 : 0,
+                    transitionDuration: `${fadeMs}ms`,
+                  }}
+                >
+                  <p className="text-xs font-medium text-slate-500">{t.liveModes.black}</p>
+                </div>
               </div>
+            );
+          })()}
+        </section>
+      </div>
 
-              {/* Live 16:9 representation with smooth fade transition & video background */}
-              {(() => {
-                const style = liveState?.activeTheme?.mainStyle;
-                const fadeMs = style?.fadeDurationMs ?? 600;
-                const activeBgVideoUrl =
-                  liveState?.backgroundVideoUrl ??
-                  (style?.backgroundType === 'video' ? style.backgroundImageUrl : null);
-                const activeBgImageUrl =
-                  !activeBgVideoUrl && style?.backgroundType === 'image'
-                    ? style.backgroundImageUrl
-                    : null;
+      {/* Extra Studio Controls & Tools preserved below the 3-column Quelea deck */}
+      <div className="space-y-6">
+        {canControlLive && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs">
+                <span className="text-slate-500 dark:text-slate-400">{t.liveThemeLabel}:</span>
+                <select
+                  aria-label={t.liveThemeLabel}
+                  value={liveState?.activeTheme?.id ?? ''}
+                  onChange={(e) =>
+                    sendCommand({
+                      action: 'set_theme',
+                      themeId: e.target.value || null,
+                    })
+                  }
+                  className="max-w-[160px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                >
+                  <option value="">{t.liveThemeBuiltinDefault}</option>
+                  {themes.map((th) => (
+                    <option key={th.id} value={th.id}>
+                      {th.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-                return (
-                  <div
-                    className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-black p-5 text-white"
-                    style={
-                      style
-                        ? {
-                            background:
-                              style.backgroundType === 'gradient'
-                                ? `linear-gradient(135deg, ${style.backgroundColor}, ${style.backgroundGradientEnd})`
-                                : style.backgroundColor,
-                            color: style.textColor,
-                            fontFamily: FONT_FAMILY_STACKS[style.fontFamily] ?? FONT_FAMILY_STACKS.sans,
-                            fontWeight: FONT_WEIGHT_VALUES[style.fontWeight ?? 'semibold'],
-                            fontStyle: style.fontItalic ? 'italic' : 'normal',
-                            letterSpacing: LETTER_SPACING_VALUES[style.letterSpacing ?? 'normal'],
-                          }
-                        : undefined
+              {videoAssets.length > 0 && (
+                <label className="flex items-center gap-1.5 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {t.liveBackgroundVideoLabel}:
+                  </span>
+                  <select
+                    aria-label={t.liveBackgroundVideoLabel}
+                    value={liveState?.backgroundVideoUrl ?? ''}
+                    onChange={(e) =>
+                      sendCommand({
+                        action: 'set_background_video',
+                        backgroundVideoUrl: e.target.value || null,
+                      })
                     }
+                    className="max-w-[160px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
                   >
-                    {/* Background video or image */}
-                    {activeBgVideoUrl &&
-                      !currentLiveSlide?.imageUrl &&
-                      !currentLiveSlide?.videoUrl &&
-                      !currentLiveSlide?.pdfUrl && (
-                        <>
-                          <video
-                            key={activeBgVideoUrl}
-                            src={activeBgVideoUrl}
-                            autoPlay
-                            loop
-                            muted
-                            playsInline
-                            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 bg-black"
-                            style={{ opacity: style?.overlayOpacity ?? 0.45 }}
-                          />
-                        </>
-                      )}
-                    {activeBgImageUrl &&
-                      !currentLiveSlide?.imageUrl &&
-                      !currentLiveSlide?.videoUrl &&
-                      !currentLiveSlide?.pdfUrl && (
-                        <>
-                          <img
-                            src={activeBgImageUrl}
-                            alt=""
-                            aria-hidden="true"
-                            referrerPolicy="no-referrer"
-                            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 bg-black"
-                            style={{ opacity: style?.overlayOpacity ?? 0.45 }}
-                          />
-                        </>
-                      )}
-
-                    {/* Normal slide content layer with smooth fade */}
-                    <div
-                      className="relative z-10 flex h-full w-full flex-col justify-between transition-opacity ease-in-out"
-                      style={{
-                        opacity: liveMode === 'normal' ? 1 : 0,
-                        transitionDuration: `${fadeMs}ms`,
-                      }}
-                    >
-                      {currentLiveSlide?.imageUrl ? (
-                        <>
-                          <img
-                            src={currentLiveSlide.imageUrl}
-                            alt={currentLiveSlide.text || liveState?.itemTitle || ''}
-                            referrerPolicy="no-referrer"
-                            className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
-                          />
-                          <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
-                            <span className="rounded bg-black/55 px-1.5 py-0.5">
-                              {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
-                            </span>
-                            {liveState && liveState.slides.length > 0 && (
-                              <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
-                                {liveState.slideIndex + 1} / {liveState.slides.length}
-                              </span>
-                            )}
-                          </div>
-                        </>
-                      ) : currentLiveSlide?.videoUrl ? (
-                        <>
-                          <video
-                            key={`${currentLiveSlide.videoUrl}-${liveState?.videoPlayback?.commandSeq ?? 0}`}
-                            src={currentLiveSlide.videoUrl}
-                            autoPlay={liveState?.videoPlayback?.playing ?? true}
-                            loop={liveState?.videoPlayback?.loop ?? false}
-                            muted
-                            playsInline
-                            className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentLiveSlide.imageFit ?? 'contain']}`}
-                          />
-                          <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
-                            <span className="rounded bg-black/55 px-1.5 py-0.5">
-                              🎬 {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
-                            </span>
-                            {liveState && liveState.slides.length > 0 && (
-                              <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
-                                {liveState.slideIndex + 1} / {liveState.slides.length}
-                              </span>
-                            )}
-                          </div>
-                        </>
-                      ) : currentLiveSlide?.pdfUrl ? (
-                        <>
-                          <iframe
-                            key={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}`}
-                            src={`${currentLiveSlide.pdfUrl}#page=${currentLiveSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
-                            title={currentLiveSlide.text || liveState?.itemTitle || 'PDF'}
-                            className="absolute inset-0 h-full w-full border-0 bg-white"
-                          />
-                          <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
-                            <span className="rounded bg-black/65 px-1.5 py-0.5">
-                              {currentLiveSlide.sectionLabel ?? liveState?.itemTitle ?? ''}
-                            </span>
-                            {liveState && liveState.slides.length > 0 && (
-                              <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
-                                {liveState.slideIndex + 1} / {liveState.slides.length}
-                              </span>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex min-h-[1rem] items-center justify-between text-[11px] opacity-75">
-                            <span>{currentLiveSlide?.sectionLabel ?? ''}</span>
-                            {liveState && liveState.slides.length > 0 && (
-                              <span className="tabular-nums">
-                                {liveState.slideIndex + 1} / {liveState.slides.length}
-                              </span>
-                            )}
-                          </div>
-
-                          <div
-                            className={`flex flex-1 flex-col items-center text-center ${
-                              VERTICAL_ALIGN_CLASSES[style?.verticalAlign ?? 'center']
-                            }`}
-                          >
-                            {currentLiveSlide ? (
-                              <>
-                                <p
-                                  className="whitespace-pre-line text-lg leading-snug sm:text-xl"
-                                  style={{
-                                    textShadow: style?.textShadow
-                                      ? '0 2px 12px rgba(0,0,0,0.75)'
-                                      : 'none',
-                                  }}
-                                >
-                                  {currentLiveSlide.text}
-                                </p>
-                                {(liveState?.showSubtitles ?? true) &&
-                                  currentLiveSlide.secondaryText && (
-                                    <p className="mt-2 whitespace-pre-line text-xs italic opacity-85">
-                                      {currentLiveSlide.secondaryText}
-                                    </p>
-                                  )}
-                              </>
-                            ) : (
-                              <p className="text-xs opacity-70">{t.liveIdleMessage}</p>
-                            )}
-                          </div>
-
-                          <div className="min-h-[1rem] text-right text-[11px] opacity-75">
-                            {liveState?.itemSubtitle ?? ''}
-                          </div>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Clear mode indicator layer */}
-                    <div
-                      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center transition-opacity ease-in-out"
-                      style={{
-                        opacity: liveMode === 'clear' ? 1 : 0,
-                        transitionDuration: `${fadeMs}ms`,
-                      }}
-                    >
-                      <span className="rounded bg-black/45 px-2.5 py-1 text-xs font-medium text-slate-200">
-                        {t.liveModes.clear}
-                      </span>
-                    </div>
-
-                    {/* Logo overlay layer */}
-                    <div
-                      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center transition-opacity ease-in-out"
-                      style={{
-                        opacity: liveMode === 'logo' ? 1 : 0,
-                        transitionDuration: `${fadeMs}ms`,
-                      }}
-                    >
-                      <p className="text-xl font-semibold tracking-tight drop-shadow">
-                        {liveState?.logoTitle || workspaceName}
-                      </p>
-                    </div>
-
-                    {/* Blackout curtain layer */}
-                    <div
-                      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black transition-opacity ease-in-out"
-                      style={{
-                        opacity: liveMode === 'black' ? 1 : 0,
-                        transitionDuration: `${fadeMs}ms`,
-                      }}
-                    >
-                      <p className="text-xs font-medium text-slate-500">{t.liveModes.black}</p>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Live transport + output modes */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!canControlLive || !liveState || liveState.slideIndex <= 0}
-                      onClick={() => sendCommand({ action: 'prev' })}
-                      className="rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                    >
-                      {t.slidePrev} ({formatKeyBadge(shortcuts.prev)})
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        !canControlLive ||
-                        !liveState ||
-                        liveState.slides.length === 0 ||
-                        liveState.slideIndex >= liveState.slides.length - 1
-                      }
-                      onClick={() => sendCommand({ action: 'next' })}
-                      className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-                    >
-                      {t.slideNext} ({formatKeyBadge(shortcuts.next)})
-                    </button>
-                  </div>
-
-                  {/* Output mode buttons: Normal, Black, Clear, Logo */}
-                  <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1 dark:bg-slate-800">
-                    {LIVE_OUTPUT_MODES.map((mode) => {
-                      const active = liveMode === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          disabled={!canControlLive}
-                          onClick={() => toggleOutputMode(mode)}
-                          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-                            active
-                              ? mode === 'normal'
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-amber-600 text-white'
-                              : 'text-slate-700 hover:bg-white/70 dark:text-slate-200 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          {t.liveModes[mode]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Video playback controls when a standalone video item is live (RF-11) */}
-                {canControlLive &&
-                  (liveState?.itemKind === 'video' || Boolean(currentLiveSlide?.videoUrl)) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs">
-                      <span className="font-semibold text-sky-800 dark:text-sky-300">
-                        🎬 {t.liveVideoControlsHeading}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            sendCommand({
-                              action: 'control_video',
-                              videoControl: liveState?.videoPlayback?.playing ? 'pause' : 'play',
-                            })
-                          }
-                          className="rounded bg-sky-600 px-2.5 py-1 font-semibold text-white hover:bg-sky-500"
-                        >
-                          {liveState?.videoPlayback?.playing ? t.liveVideoPause : t.liveVideoPlay}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            sendCommand({
-                              action: 'control_video',
-                              videoControl: 'restart',
-                            })
-                          }
-                          className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
-                        >
-                          {t.liveVideoRestart}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            sendCommand({
-                              action: 'control_video',
-                              videoControl: 'toggle_mute',
-                            })
-                          }
-                          className={`rounded border px-2.5 py-1 font-medium ${
-                            liveState?.videoPlayback?.muted
-                              ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                              : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'
-                          }`}
-                        >
-                          {liveState?.videoPlayback?.muted ? t.liveVideoUnmute : t.liveVideoMute}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            sendCommand({
-                              action: 'control_video',
-                              videoControl: 'toggle_loop',
-                            })
-                          }
-                          className={`rounded border px-2.5 py-1 font-medium ${
-                            liveState?.videoPlayback?.loop
-                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                              : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'
-                          }`}
-                        >
-                          {liveState?.videoPlayback?.loop ? t.liveVideoLoopOn : t.liveVideoLoopOff}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                {/* Next slide cue box (RF-04) */}
-                <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
-                  <p className="font-semibold text-slate-500 dark:text-slate-400">
-                    {t.liveNextSlideLabel}
-                    {nextLiveSlide?.sectionLabel ? ` · ${nextLiveSlide.sectionLabel}` : ''}
-                  </p>
-                  <p className="mt-1 line-clamp-2 whitespace-pre-line text-slate-800 dark:text-slate-200">
-                    {nextLiveSlide ? nextLiveSlide.text : t.liveEndOfItemLabel}
-                  </p>
-                </div>
-
-                {/* Direct live slide jump strip */}
-                {liveState && liveState.slides.length > 0 && (
-                  <div className="grid max-h-36 grid-cols-2 gap-1.5 overflow-y-auto">
-                    {liveState.slides.map((slide, idx) => (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        disabled={!canControlLive}
-                        onClick={() => sendCommand({ action: 'goto', slideIndex: idx })}
-                        className={`rounded border p-2 text-left text-xs transition-colors ${
-                          idx === liveState.slideIndex
-                            ? 'border-red-500 bg-red-50/70 dark:bg-red-950/40'
-                            : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
-                        }`}
-                      >
-                        <p className="flex justify-between text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-                          <span className="truncate">{slide.sectionLabel ?? ''}</span>
-                          <span>#{idx + 1}</span>
-                        </p>
-                        <p className="mt-1 line-clamp-2 whitespace-pre-line text-slate-800 dark:text-slate-200">
-                          {slide.text}
-                        </p>
-                      </button>
+                    <option value="">{t.liveBackgroundVideoNone}</option>
+                    {videoAssets.map((vid) => (
+                      <option key={vid.id} value={vid.url}>
+                        🎬 {vid.title}
+                      </option>
                     ))}
-                  </div>
-                )}
+                  </select>
+                </label>
+              )}
 
-                {/* Director alert to Stage View monitor */}
-                {canControlLive && (
-                  <form
-                    onSubmit={handleSendStageMessage}
-                    className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-800"
-                  >
-                    <input
-                      type="text"
-                      maxLength={240}
-                      aria-label={t.liveStageMessageLabel}
-                      placeholder={t.liveStageMessagePlaceholder}
-                      value={stageMessageInput}
-                      onChange={(e) => setStageMessageInput(e.target.value)}
-                      className="min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                    >
-                      {t.liveStageMessageSend}
-                    </button>
-                    {liveState?.stageMessage && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStageMessageInput('');
-                          sendCommand({ action: 'set_stage_message', stageMessage: '' });
-                        }}
-                        className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                      >
-                        {t.liveStageMessageClear}
-                      </button>
-                    )}
-                  </form>
-                )}
+              <button
+                type="button"
+                onClick={() =>
+                  sendCommand({
+                    action: 'set_subtitles',
+                    showSubtitles: !(liveState?.showSubtitles ?? true),
+                  })
+                }
+                className={`rounded border px-2.5 py-1 text-xs font-medium ${
+                  (liveState?.showSubtitles ?? true)
+                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                    : 'border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {t.liveSubtitlesToggleLabel}:{' '}
+                {(liveState?.showSubtitles ?? true)
+                  ? t.liveSubtitlesActive
+                  : t.liveSubtitlesHidden}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowShortcuts((v) => !v)}
+                className="rounded border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                {t.liveShortcutsToggle}
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSendStageMessage}
+              className="flex min-w-[260px] flex-1 flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                maxLength={240}
+                aria-label={t.liveStageMessageLabel}
+                placeholder={t.liveStageMessagePlaceholder}
+                value={stageMessageInput}
+                onChange={(e) => setStageMessageInput(e.target.value)}
+                className="min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+              />
+              <button
+                type="submit"
+                className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                {t.liveStageMessageSend}
+              </button>
+              {liveState?.stageMessage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStageMessageInput('');
+                    sendCommand({ action: 'set_stage_message', stageMessage: '' });
+                  }}
+                  className="rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  {t.liveStageMessageClear}
+                </button>
+              )}
+            </form>
+          </section>
+        )}
+
+        {(liveState?.itemKind === 'video' || Boolean(currentLiveSlide?.videoUrl)) &&
+          canControlLive && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs">
+              <span className="font-semibold text-sky-800 dark:text-sky-300">
+                🎬 {t.liveVideoControlsHeading}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: liveState?.videoPlayback?.playing ? 'pause' : 'play',
+                    })
+                  }
+                  className="rounded bg-sky-600 px-2.5 py-1 font-semibold text-white hover:bg-sky-500"
+                >
+                  {liveState?.videoPlayback?.playing ? t.liveVideoPause : t.liveVideoPlay}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: 'restart',
+                    })
+                  }
+                  className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                >
+                  {t.liveVideoRestart}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: 'toggle_mute',
+                    })
+                  }
+                  className={`rounded border px-2.5 py-1 font-medium ${
+                    liveState?.videoPlayback?.muted
+                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                      : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'
+                  }`}
+                >
+                  {liveState?.videoPlayback?.muted ? t.liveVideoUnmute : t.liveVideoMute}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendCommand({
+                      action: 'control_video',
+                      videoControl: 'toggle_loop',
+                    })
+                  }
+                  className={`rounded border px-2.5 py-1 font-medium ${
+                    liveState?.videoPlayback?.loop
+                      ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                      : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'
+                  }`}
+                >
+                  {liveState?.videoPlayback?.loop ? t.liveVideoLoopOn : t.liveVideoLoopOff}
+                </button>
               </div>
-            </section>
-          </div>
+            </div>
+          )}
 
           {/* Configurable Keyboard Shortcuts drawer (RF-04) */}
           {showShortcuts && canControlLive && (
@@ -2321,7 +2558,6 @@ export function LiveControlPanel({
               </div>
             </section>
           )}
-        </div>
       </div>
 
       {qrModalTarget && (

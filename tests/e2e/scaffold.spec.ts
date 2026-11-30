@@ -36,7 +36,7 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   await expect(page.getByText('Canto salvato correttamente.', { exact: true })).toBeVisible();
 
   await page.getByPlaceholder('Cerca per titolo, testo, autore o tag…').fill('fedelta');
-  await expect(page.getByRole('button', { name: /La Tua Bontà/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /La Tua Bontà/ }).first()).toBeVisible();
 
   // RF-02 & RF-03: Create a schedule, add song, insert manual --- slide break in schedule-local copy.
   await page.getByRole('tab', { name: 'Scalette e slide' }).click();
@@ -173,14 +173,14 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
 
   // Switching back to Libreria canti on Spazio A reveals Admin A's song.
   await page.getByRole('tab', { name: 'Libreria canti' }).click();
-  await expect(page.getByRole('button', { name: /La Tua Bontà/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /La Tua Bontà/ }).first()).toBeVisible();
 
   // Sign out and verify Operator A can sign in using ONLY username (`op.regia`).
   await page.getByRole('button', { name: 'Esci' }).click();
   await page.locator('#signin-email').fill('op.regia');
   await page.locator('#signin-password').fill('password5678');
   await page.getByRole('button', { name: 'Accedi' }).click();
-  await expect(page.getByRole('button', { name: /La Tua Bontà/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /La Tua Bontà/ }).first()).toBeVisible();
   await page.getByRole('tab', { name: 'Spazio e sicurezza' }).click();
   await expect(page.getByText('Operatore A', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Utenti e ruoli' })).toHaveCount(0);

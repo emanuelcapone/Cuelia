@@ -78,6 +78,20 @@ export async function importBibleTranslation(input: {
   return res.data.translation;
 }
 
+export async function updateBibleTranslation(
+  id: string,
+  patch: { name?: string; code?: string; language?: string },
+): Promise<BibleTranslationSummary> {
+  const res = await apiFetch<{ translation: BibleTranslationSummary }>(
+    `/api/v1/bible/translations/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    },
+  );
+  return res.data.translation;
+}
+
 export async function deleteBibleTranslation(id: string): Promise<void> {
   await apiFetch<void>(`/api/v1/bible/translations/${encodeURIComponent(id)}`, {
     method: 'DELETE',

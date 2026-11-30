@@ -1968,20 +1968,57 @@ describe('Themes, Offline Bible & Media Library (RF-06, RF-07, RF-08)', () => {
     const adminB = adminBRes.json() as { user: { workspaceId: string }; token: string };
     const headersB = { authorization: `Bearer ${adminB.token}` };
 
-    // 1. Built-in offline translations (RIV + WEB) are always available.
-    const listRes = await app.inject({ url: '/api/v1/bible/translations', headers: headersA });
-    expect(listRes.statusCode).toBe(200);
-    const translations = listRes.json().translations as Array<{
-      id: string;
-      code: string;
-      isBuiltIn: boolean;
-    }>;
-    expect(translations.some((tr) => tr.id === 'builtin_riv_1927' && tr.isBuiltIn)).toBe(true);
-    expect(translations.some((tr) => tr.id === 'builtin_web_en' && tr.isBuiltIn)).toBe(true);
+    // 1. Workspaces start without built-in Bibles; import an offline translation first.
+    const emptyListRes = await app.inject({ url: '/api/v1/bible/translations', headers: headersA });
+    expect(emptyListRes.statusCode).toBe(200);
+    expect(emptyListRes.json().translations).toHaveLength(0);
+
+    const baseImportRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/bible/translations/import',
+      headers: headersA,
+      payload: {
+        format: 'json',
+        code: 'RIV',
+        name: 'Riveduta 1927',
+        language: 'it',
+        content: JSON.stringify({
+          code: 'RIV',
+          name: 'Riveduta 1927',
+          language: 'it',
+          books: [
+            {
+              id: 'JHN',
+              name: 'Giovanni',
+              aliases: ['gv'],
+              chapters: {
+                '3': {
+                  '16': 'Poiché Iddio ha tanto amato il mondo, che ha dato il suo unigenito Figliuolo.',
+                  '17': 'Infatti Iddio non ha mandato il suo Figliuolo nel mondo per giudicare il mondo.',
+                  '18': 'Chi crede in lui non è giudicato.',
+                },
+              },
+            },
+            {
+              id: 'PSA',
+              name: 'Salmi',
+              aliases: ['sl'],
+              chapters: {
+                '23': {
+                  '1': "L'Eterno è il mio pastore: nulla mi mancherà.",
+                },
+              },
+            },
+          ],
+        }),
+      },
+    });
+    expect(baseImportRes.statusCode).toBe(201);
+    const importedRivId = (baseImportRes.json().translation as { id: string }).id;
 
     // 2. Human reference lookup (`Giovanni 3:16-18`) returns exact verses offline.
     const passageRes = await app.inject({
-      url: '/api/v1/bible/translations/builtin_riv_1927/passage?ref=Giovanni%203%3A16-18',
+      url: `/api/v1/bible/translations/${importedRivId}/passage?ref=Giovanni%203%3A16-18`,
       headers: headersA,
     });
     expect(passageRes.statusCode).toBe(200);
@@ -1996,7 +2033,7 @@ describe('Themes, Offline Bible & Media Library (RF-06, RF-07, RF-08)', () => {
 
     // 3. Unicode diacritic-insensitive search finds verses across books.
     const searchRes = await app.inject({
-      url: '/api/v1/bible/translations/builtin_riv_1927/search?q=Eterno%20pastore',
+      url: `/api/v1/bible/translations/${importedRivId}/search?q=Eterno%20pastore`,
       headers: headersA,
     });
     expect(searchRes.statusCode).toBe(200);

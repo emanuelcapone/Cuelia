@@ -85,14 +85,40 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   await page.getByRole('button', { name: 'Nero', exact: true }).click();
   await expect(mainDisplayPage.locator('main[data-profile="main"][data-mode="black"]')).toBeVisible();
 
-  // RF-07: Open Bibbia offline tab, look up Giovanni 3:16-18 and send Live.
+  // RF-07: Open Bibbia offline tab, import a translation, look up Giovanni 3:16-18 and send Live.
   await page.getByRole('tab', { name: 'Bibbia', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Bibbia offline' })).toBeVisible();
+  await page.getByRole('button', { name: 'Importa traduzione', exact: true }).click();
+  await page.locator('#bible-import-code').fill('RIV');
+  await page.locator('#bible-import-name').fill('Riveduta 1927');
+  await page.locator('#bible-import-content').fill(
+    JSON.stringify({
+      code: 'RIV',
+      name: 'Riveduta 1927',
+      language: 'it',
+      books: [
+        {
+          id: 'JHN',
+          name: 'Giovanni',
+          aliases: ['gv'],
+          chapters: {
+            '3': {
+              '16': 'Poiché Iddio ha tanto amato il mondo.',
+              '17': 'Iddio non ha mandato il Figliuolo per giudicare.',
+              '18': 'Chi crede in lui non è giudicato.',
+            },
+          },
+        },
+      ],
+    }),
+  );
+  await page.getByRole('button', { name: 'Importa traduzione', exact: true }).last().click();
+  await expect(page.getByText('Traduzione biblica importata.', { exact: true })).toBeVisible();
   await page
     .getByPlaceholder('Vai al passo (es. Giovanni 3:16-18 o Salmi 23)…')
     .fill('Giovanni 3:16-18');
   await page.getByRole('button', { name: 'Apri passo', exact: true }).click();
-  await expect(page.getByText(/Iddio ha tanto amato il mondo/)).toBeVisible();
+  await expect(page.getByText(/Iddio ha tanto amato il mondo/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Invia Live', exact: true }).click();
   await expect(page.getByText('Passo biblico inviato al Live.', { exact: true })).toBeVisible();
   await expect(mainDisplayPage.getByText(/Iddio ha tanto amato il mondo/)).toBeVisible();
@@ -105,9 +131,9 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   await page.getByRole('button', { name: 'Salva tema', exact: true }).click();
   await expect(page.getByText('Tema salvato correttamente.', { exact: true })).toBeVisible();
 
-  // RF-08: Open Immagini tab and confirm media library renders cleanly.
-  await page.getByRole('tab', { name: 'Immagini', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Libreria immagini' })).toBeVisible();
+  // RF-08: Open Media tab and confirm media library renders cleanly.
+  await page.getByRole('tab', { name: 'Media', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Libreria media' })).toBeVisible();
 
   // RF-09: Switch to Telecomando tab, verify touch-lock toggle and dedicated /remote route.
   await page.getByRole('tab', { name: 'Telecomando', exact: true }).click();

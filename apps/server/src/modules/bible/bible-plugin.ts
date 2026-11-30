@@ -266,6 +266,45 @@ export async function registerBiblePlugin(
     },
   );
 
+  app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>(
+    '/api/v1/bible/translations/:id',
+    { preHandler: [requirePermission('library:write')] },
+    async (request, reply) => {
+      const accessible = await authService.userRepo.getAccessibleWorkspaceIds(
+        request.cueliaSession!.user.workspaceId,
+      );
+      const body = request.body ?? {};
+      const patch: { code?: string; name?: string; language?: string } = {};
+      if (typeof body.name === 'string') {
+        const name = body.name.trim().slice(0, 120);
+        if (!name) return reply.code(400).send({ error: 'INVALID_BIBLE_METADATA' });
+        patch.name = name;
+      }
+      if (typeof body.code === 'string') {
+        const code = body.code
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 16);
+        if (!code) return reply.code(400).send({ error: 'INVALID_BIBLE_METADATA' });
+        patch.code = code;
+      }
+      if (typeof body.language === 'string') {
+        const language = body.language.trim().toLowerCase().slice(0, 16);
+        if (!language) return reply.code(400).send({ error: 'INVALID_BIBLE_METADATA' });
+        patch.language = language;
+      }
+      if (Object.keys(patch).length === 0) {
+        return reply.code(400).send({ error: 'INVALID_BIBLE_METADATA' });
+      }
+      const updated = await bibleRepo.updateCustom(request.params.id, accessible, patch);
+      if (!updated) {
+        return reply.code(404).send({ error: 'BIBLE_NOT_FOUND' });
+      }
+      return { translation: updated };
+    },
+  );
+
   app.delete<{ Params: { id: string } }>(
     '/api/v1/bible/translations/:id',
     { preHandler: [requirePermission('library:write')] },

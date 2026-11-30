@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
 } from 'react';
 import type { Socket } from 'socket.io-client';
@@ -16,6 +17,7 @@ import {
   biblePassageToScheduleItem,
   countdownToScheduleItem,
   generateScheduleItemSlides,
+  isPresentationMimeType,
   isVideoMimeType,
   mediaAssetToScheduleItem,
   type AutomationMode,
@@ -39,7 +41,7 @@ import type { Messages } from '../i18n';
 import { LaunchQrModal } from './LaunchQrModal';
 import { apiFetch } from '../lib/auth-api';
 import { fetchBiblePassage, listBibleTranslations } from '../lib/bible-api';
-import { listMediaAssets } from '../lib/media-api';
+import { listMediaAssets, uploadMediaAsset } from '../lib/media-api';
 import { createSchedule, listSchedules, setScheduleArchived, updateSchedule } from '../lib/schedules-api';
 import { listSongs, updateSong } from '../lib/songs-api';
 import {
@@ -159,6 +161,7 @@ export function LiveControlPanel({
   const [bibleLoading, setBibleLoading] = useState<boolean>(false);
   const [libraryTab, setLibraryTab] = useState<'songs' | 'bible' | 'media'>('songs');
   const [mediaQuery, setMediaQuery] = useState('');
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [onlyFavoriteSongs, setOnlyFavoriteSongs] = useState(false);
   const [quickAddFeedback, setQuickAddFeedback] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -222,11 +225,11 @@ export function LiveControlPanel({
     const base = onlyFavoriteSongs ? songs.filter((song) => isSongFavorite(song)) : songs;
     const matched = q
       ? base.filter(
-          (song) =>
-            song.title.toLowerCase().includes(q) ||
-            song.author.toLowerCase().includes(q) ||
-            song.tags.some((tag) => tag.toLowerCase().includes(q)),
-        )
+        (song) =>
+          song.title.toLowerCase().includes(q) ||
+          song.author.toLowerCase().includes(q) ||
+          song.tags.some((tag) => tag.toLowerCase().includes(q)),
+      )
       : base;
     return [...matched].sort((a, b) => Number(isSongFavorite(b)) - Number(isSongFavorite(a)));
   }, [songs, songQuery, onlyFavoriteSongs]);
@@ -866,6 +869,69 @@ export function LiveControlPanel({
     setFavoriteBibleIdState(next);
   }
 
+  async function handleQuickMediaUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !canControlLive) return;
+    setUploadingMedia(true);
+    setErrorText(null);
+    try {
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('FILE_READ_ERROR'));
+        reader.readAsDataURL(file);
+      });
+      const created = await uploadMediaAsset({
+        workspaceId,
+        title: file.name.replace(/\.[^.]+$/, '') || file.name,
+        fileName: file.name,
+        dataBase64,
+        fitMode: 'contain',
+        tags: [],
+      });
+      setMediaAssets((prev) => [created, ...prev]);
+      setPreviewItem(mediaAssetToScheduleItem(created));
+      setPreviewSlideIndex(0);
+    } catch {
+      setErrorText(t.mediaUploadError);
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  async function handleSwitchBibleTranslationForTarget(
+    target: 'preview' | 'live',
+    translationId: string,
+  ) {
+    if (!translationId) return;
+    const rawRef = target === 'live' ? liveState?.itemTitle : previewItem?.title;
+    if (!rawRef) return;
+    setErrorText(null);
+    try {
+      const passage = await fetchBiblePassage({
+        translationId,
+        workspaceId,
+        ref: rawRef,
+      });
+      const item = biblePassageToScheduleItem(passage);
+      if (target === 'preview') {
+        setPreviewItem(item);
+        setPreviewSlideIndex(0);
+      } else if (canControlLive && liveState) {
+        sendCommand({
+          action: 'go_live',
+          scheduleId: liveState.scheduleId,
+          scheduleTitle: liveState.scheduleTitle,
+          item,
+          slideIndex: liveState.slideIndex,
+        });
+      }
+    } catch {
+      setErrorText(t.bibleNotFoundError);
+    }
+  }
+
   async function handleQuickBibleLookup(event?: FormEvent<HTMLFormElement>, addToSchedule = false) {
     event?.preventDefault();
     const ref = bibleRefInput.trim();
@@ -1021,11 +1087,10 @@ export function LiveControlPanel({
                                 slideIndex: 0,
                               });
                             }}
-                            className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors ${
-                              isPreviewed
-                                ? 'bg-sky-100 text-sky-950 dark:bg-sky-900/50 dark:text-sky-100'
-                                : 'hover:bg-slate-200/70 dark:hover:bg-slate-800/70'
-                            }`}
+                            className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors ${isPreviewed
+                              ? 'bg-sky-100 text-sky-950 dark:bg-sky-900/50 dark:text-sky-100'
+                              : 'hover:bg-slate-200/70 dark:hover:bg-slate-800/70'
+                              }`}
                           >
                             <div className="flex min-w-0 items-center gap-2">
                               <span
@@ -1116,11 +1181,10 @@ export function LiveControlPanel({
                     type="button"
                     aria-pressed={onlyFavoriteSongs}
                     onClick={() => setOnlyFavoriteSongs((v) => !v)}
-                    className={`shrink-0 rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors ${
-                      onlyFavoriteSongs
-                        ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                        : 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
-                    }`}
+                    className={`shrink-0 rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors ${onlyFavoriteSongs
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                      : 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+                      }`}
                   >
                     {t.favoriteOnlyFilter}
                   </button>
@@ -1141,11 +1205,10 @@ export function LiveControlPanel({
                           aria-label={`${t.favoriteToggleLabel}: ${song.title}`}
                           aria-pressed={fav}
                           onClick={() => void handleToggleSongFavorite(song)}
-                          className={`shrink-0 rounded px-1 py-0.5 text-xs ${
-                            fav
-                              ? 'text-amber-500'
-                              : 'text-slate-300 hover:text-amber-500 dark:text-slate-600'
-                          }`}
+                          className={`shrink-0 rounded px-1 py-0.5 text-xs ${fav
+                            ? 'text-amber-500'
+                            : 'text-slate-300 hover:text-amber-500 dark:text-slate-600'
+                            }`}
                         >
                           {fav ? '★' : '☆'}
                         </button>
@@ -1218,11 +1281,10 @@ export function LiveControlPanel({
                       aria-label={t.bibleFavoriteToggleLabel}
                       aria-pressed={favoriteBibleId === selectedBibleTranslationId}
                       onClick={() => handleToggleFavoriteBible(selectedBibleTranslationId)}
-                      className={`shrink-0 rounded-md border px-2 py-1 text-xs ${
-                        favoriteBibleId === selectedBibleTranslationId
-                          ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                          : 'border-slate-300 text-slate-400 hover:text-amber-500 dark:border-slate-700'
-                      }`}
+                      className={`shrink-0 rounded-md border px-2 py-1 text-xs ${favoriteBibleId === selectedBibleTranslationId
+                        ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                        : 'border-slate-300 text-slate-400 hover:text-amber-500 dark:border-slate-700'
+                        }`}
                     >
                       {favoriteBibleId === selectedBibleTranslationId ? '★' : '☆'}
                     </button>
@@ -1282,14 +1344,28 @@ export function LiveControlPanel({
 
             {libraryTab === 'media' && (
               <div className="space-y-1.5">
-                <input
-                  type="search"
-                  aria-label={t.liveQuickImagesPlaceholder}
-                  placeholder={t.liveQuickImagesPlaceholder}
-                  value={mediaQuery}
-                  onChange={(e) => setMediaQuery(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="search"
+                    aria-label={t.liveQuickImagesPlaceholder}
+                    placeholder={t.liveQuickImagesPlaceholder}
+                    value={mediaQuery}
+                    onChange={(e) => setMediaQuery(e.target.value)}
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  />
+                  {canControlLive && (
+                    <label className="shrink-0 cursor-pointer rounded-md border border-slate-300 px-2 py-1.5 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+                      <span>{uploadingMedia ? t.liveUploadingMedia : t.liveUploadMediaButton}</span>
+                      <input
+                        type="file"
+                        disabled={uploadingMedia}
+                        accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,application/pdf,.ppt,.pptx,.pps,.ppsx,.odp"
+                        onChange={(e) => void handleQuickMediaUpload(e)}
+                        className="sr-only"
+                      />
+                    </label>
+                  )}
+                </div>
                 {quickAddFeedback && (
                   <p role="status" className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                     {quickAddFeedback}
@@ -1323,7 +1399,7 @@ export function LiveControlPanel({
                             <span aria-hidden="true" className="mr-1.5">
                               {isVideoMimeType(asset.mimeType)
                                 ? '🎬'
-                                : asset.mimeType === 'application/pdf'
+                                : isPresentationMimeType(asset.mimeType)
                                   ? '📄'
                                   : '🖼'}
                             </span>
@@ -1368,7 +1444,26 @@ export function LiveControlPanel({
                 </h3>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {previewItem?.kind === 'bible' && bibleTranslations.length > 1 && (
+                  <select
+                    aria-label={t.bibleSwitchProjectionLabel}
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        void handleSwitchBibleTranslationForTarget('preview', e.target.value);
+                      }
+                    }}
+                    className="max-w-[130px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                  >
+                    <option value="">{t.bibleSwitchProjectionLabel}…</option>
+                    {bibleTranslations.map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.code} — {tr.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {previewItem && (
                   <button
                     type="button"
@@ -1598,6 +1693,27 @@ export function LiveControlPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-1">
+                {canControlLive &&
+                  liveState?.itemKind === 'bible' &&
+                  bibleTranslations.length > 1 && (
+                    <select
+                      aria-label={t.bibleSwitchProjectionLabel}
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void handleSwitchBibleTranslationForTarget('live', e.target.value);
+                        }
+                      }}
+                      className="max-w-[130px] rounded border border-slate-300 bg-transparent px-2 py-1 text-[11px] dark:border-slate-700"
+                    >
+                      <option value="">{t.bibleSwitchProjectionLabel}…</option>
+                      {bibleTranslations.map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          {tr.code} — {tr.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
                   {LIVE_OUTPUT_MODES.map((mode) => {
                     const active = liveMode === mode;
@@ -2240,7 +2356,7 @@ export function LiveControlPanel({
                 >
                   {t.liveCountdownStart}
                 </button>
-                {canControlLive && (
+                {selectedSchedule && (
                   <button
                     type="button"
                     onClick={() =>
@@ -2302,609 +2418,614 @@ export function LiveControlPanel({
                     </button>
                   </>
                 )}
-              </div>
+          </div>
             </section>
 
-            {/* Announcement Overlay Banner Card */}
-            <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">{t.liveAnnouncementHeading}</h3>
-                {liveState?.announcement?.active && (
-                  <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
-                    ON AIR
-                  </span>
-                )}
-              </div>
-
-              <input
-                type="text"
-                maxLength={240}
-                aria-label={t.liveAnnouncementHeading}
-                placeholder={t.liveAnnouncementPlaceholder}
-                value={announcementText}
-                onChange={(e) => setAnnouncementText(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-              />
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <label className="space-y-1">
-                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                    {t.liveAnnouncementPositionLabel}
-                  </span>
-                  <select
-                    aria-label={t.liveAnnouncementPositionLabel}
-                    value={announcementPosition}
-                    onChange={(e) =>
-                      setAnnouncementPosition(e.target.value as 'bottom' | 'top')
-                    }
-                    className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-                  >
-                    <option value="bottom">{t.liveAnnouncementPositions.bottom}</option>
-                    <option value="top">{t.liveAnnouncementPositions.top}</option>
-                  </select>
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                    {t.liveAnnouncementStyleLabel}
-                  </span>
-                  <select
-                    aria-label={t.liveAnnouncementStyleLabel}
-                    value={announcementStyle}
-                    onChange={(e) =>
-                      setAnnouncementStyle(e.target.value as 'banner' | 'ticker')
-                    }
-                    className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-                  >
-                    <option value="banner">{t.liveAnnouncementStyles.banner}</option>
-                    <option value="ticker">{t.liveAnnouncementStyles.ticker}</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  disabled={!announcementText.trim()}
-                  onClick={() =>
-                    sendCommand({
-                      action: 'set_announcement',
-                      announcement: {
-                        active: true,
-                        text: announcementText.trim(),
-                        position: announcementPosition,
-                        style: announcementStyle,
-                      },
-                    })
-                  }
-                  className="rounded-md bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-40"
-                >
-                  {t.liveAnnouncementPublish}
-                </button>
-                {liveState?.announcement?.active && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      sendCommand({
-                        action: 'set_announcement',
-                        announcement: { active: false, text: '' },
-                      })
-                    }
-                    className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    {t.liveAnnouncementClear}
-                  </button>
-                )}
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* Intelligent Slide Automation & Singing Recognition (RF-12) */}
-        {canControlLive && (
-          <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            {(() => {
-              const autoState = liveState?.automation ?? DEFAULT_LIVE_AUTOMATION_STATE;
-              const isActive = autoState.mode !== 'off';
-              return (
-                <>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-semibold">{t.liveAutomationHeading}</h3>
-                        <span
-                          className={`rounded px-2 py-0.5 text-[11px] font-bold uppercase ${autoState.mode === 'auto'
-                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                            : autoState.mode === 'assist'
-                              ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300'
-                              : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                            }`}
-                        >
-                          {t.liveAutomationModes[autoState.mode]}
-                        </span>
-                        {autoState.autoAdvanced && (
-                          <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                            {t.liveAutomationAutoAdvancedBadge}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        {t.liveAutomationDescription}
-                      </p>
-                    </div>
-
-                    {isActive && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          stopMicrophoneListening();
-                          sendCommand({
-                            action: 'set_automation',
-                            automation: { mode: 'off' },
-                          });
-                        }}
-                        className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
-                      >
-                        {t.liveAutomationDisableNowButton}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <label className="space-y-1 text-xs">
-                      <span className="block font-medium text-slate-600 dark:text-slate-300">
-                        {t.liveAutomationModeLabel}
-                      </span>
-                      <select
-                        aria-label={t.liveAutomationModeLabel}
-                        value={autoState.mode}
-                        onChange={(e) => {
-                          const nextMode = e.target.value as AutomationMode;
-                          if (nextMode === 'off') {
-                            stopMicrophoneListening();
-                          }
-                          sendCommand({
-                            action: 'set_automation',
-                            automation: { mode: nextMode },
-                          });
-                        }}
-                        className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-                      >
-                        {AUTOMATION_MODES.map((m) => (
-                          <option key={m} value={m}>
-                            {t.liveAutomationModes[m]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="space-y-1 text-xs">
-                      <span className="block font-medium text-slate-600 dark:text-slate-300">
-                        {t.liveAutomationProviderLabel}
-                      </span>
-                      <select
-                        aria-label={t.liveAutomationProviderLabel}
-                        value={autoState.provider}
-                        onChange={(e) =>
-                          sendCommand({
-                            action: 'set_automation',
-                            automation: { provider: e.target.value as SttProviderId },
-                          })
-                        }
-                        className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-                      >
-                        {STT_PROVIDERS.map((p) => (
-                          <option key={p} value={p}>
-                            {t.liveAutomationProviders[p]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="space-y-1 text-xs">
-                      <span className="block font-medium text-slate-600 dark:text-slate-300">
-                        {t.liveAutomationLanguageLabel}
-                      </span>
-                      <select
-                        aria-label={t.liveAutomationLanguageLabel}
-                        value={autoState.language}
-                        onChange={(e) =>
-                          sendCommand({
-                            action: 'set_automation',
-                            automation: { language: e.target.value },
-                          })
-                        }
-                        className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-                      >
-                        <option value="it-IT">Italiano (it-IT)</option>
-                        <option value="en-US">English (en-US)</option>
-                        <option value="es-ES">Español (es-ES)</option>
-                        <option value="fr-FR">Français (fr-FR)</option>
-                        <option value="de-DE">Deutsch (de-DE)</option>
-                        <option value="pt-BR">Português (pt-BR)</option>
-                      </select>
-                    </label>
-
-                    <label className="space-y-1 text-xs">
-                      <span className="block font-medium text-slate-600 dark:text-slate-300">
-                        {t.liveAutomationThresholdLabel} (
-                        {Math.round(autoState.confidenceThreshold * 100)}%)
-                      </span>
-                      <select
-                        aria-label={t.liveAutomationThresholdLabel}
-                        value={String(autoState.confidenceThreshold)}
-                        onChange={(e) =>
-                          sendCommand({
-                            action: 'set_automation',
-                            automation: { confidenceThreshold: Number(e.target.value) },
-                          })
-                        }
-                        className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs tabular-nums dark:border-slate-700"
-                      >
-                        <option value="0.45">45%</option>
-                        <option value="0.6">60%</option>
-                        <option value="0.7">70%</option>
-                        <option value="0.8">80%</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={autoState.allowSectionJumps}
-                        onChange={(e) =>
-                          sendCommand({
-                            action: 'set_automation',
-                            automation: { allowSectionJumps: e.target.checked },
-                          })
-                        }
-                      />
-                      <span>{t.liveAutomationAllowJumpsLabel}</span>
-                    </label>
-
-                    {isActive && autoState.provider === 'browser_speech' && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            micListening ? stopMicrophoneListening() : startMicrophoneListening()
-                          }
-                          className={`rounded-md px-3 py-1.5 font-semibold text-white ${micListening
-                            ? 'bg-amber-600 hover:bg-amber-500'
-                            : 'bg-sky-600 hover:bg-sky-500'
-                            }`}
-                        >
-                          {micListening ? t.liveAutomationMicStop : t.liveAutomationMicStart}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {!micSupported && autoState.provider === 'browser_speech' && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
-                      {t.liveAutomationMicUnsupported}
-                    </p>
-                  )}
-
-                  {isActive && (
-                    <div className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
-                      <form onSubmit={handleSendTranscript} className="flex flex-wrap gap-2">
-                        <input
-                          type="text"
-                          maxLength={320}
-                          aria-label={t.liveAutomationTranscriptPlaceholder}
-                          placeholder={t.liveAutomationTranscriptPlaceholder}
-                          value={transcriptInput}
-                          onChange={(e) => setTranscriptInput(e.target.value)}
-                          className="min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!transcriptInput.trim()}
-                          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-                        >
-                          {t.liveAutomationSendTranscriptButton}
-                        </button>
-                      </form>
-
-                      {autoState.lastTranscript && (
-                        <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-950/60">
-                          <div>
-                            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              {t.liveAutomationLastTranscriptLabel}
-                            </span>
-                            <p className="mt-0.5 italic text-slate-800 dark:text-slate-200">
-                              “{autoState.lastTranscript}”
-                            </p>
-                          </div>
-
-                          <div>
-                            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              {t.liveAutomationMatchedSlideLabel}
-                            </span>
-                            <p className="mt-0.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                              {autoState.matchedSlideIndex !== null
-                                ? `#${autoState.matchedSlideIndex + 1}${autoState.matchedSectionLabel
-                                  ? ` · ${autoState.matchedSectionLabel}`
-                                  : ''
-                                } (${Math.round(autoState.confidence * 100)}%)`
-                                : '—'}
-                            </p>
-                            {autoState.matchedSlideIndex !== null &&
-                              liveState &&
-                              autoState.matchedSlideIndex !== liveState.slideIndex && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    sendCommand({
-                                      action: 'goto',
-                                      slideIndex: autoState.matchedSlideIndex!,
-                                    })
-                                  }
-                                  className="mt-1.5 rounded bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
-                                >
-                                  {t.liveAutomationApplyMatchButton} (#
-                                  {autoState.matchedSlideIndex + 1})
-                                </button>
-                              )}
-                          </div>
-
-                          <div>
-                            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              {t.liveAutomationPredictedNextLabel}
-                            </span>
-                            <p className="mt-0.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                              {autoState.predictedNextSlideIndex !== null
-                                ? `#${autoState.predictedNextSlideIndex + 1}${autoState.predictedNextSectionLabel
-                                  ? ` · ${autoState.predictedNextSectionLabel}`
-                                  : ''
-                                }`
-                                : '—'}
-                            </p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-          </section>
-        )}
-
-        {/* Connected Displays & Output Launcher (RF-05, RF-11) */}
-        <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold">
-                {t.liveDisplaysHeading}{' '}
-                <span className="font-normal text-slate-500 tabular-nums dark:text-slate-400">
-                  ({displays.length})
-                </span>
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {t.liveDisplaysDescription}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <a
-                href={mainDisplayPath}
-                target="_blank"
-                rel="noreferrer"
-                className="whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white no-underline hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-              >
-                {t.liveOpenMainDisplay}
-              </a>
-              <button
-                type="button"
-                onClick={() => void copyDisplayUrl('main')}
-                className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {copiedUrlKind === 'main' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.main})`}
-              </button>
-              <a
-                href={stageDisplayPath}
-                target="_blank"
-                rel="noreferrer"
-                className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {t.liveOpenStageDisplay}
-              </a>
-              <button
-                type="button"
-                onClick={() => void copyDisplayUrl('stage')}
-                className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {copiedUrlKind === 'stage' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.stage})`}
-              </button>
-              <a
-                href={obsDisplayPath}
-                target="_blank"
-                rel="noreferrer"
-                className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {t.liveOpenObsDisplay}
-              </a>
-              <button
-                type="button"
-                onClick={() => void copyDisplayUrl('obs')}
-                className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {copiedUrlKind === 'obs' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.obs})`}
-              </button>
-              <a
-                href={lyricsDisplayPath}
-                target="_blank"
-                rel="noreferrer"
-                className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {t.liveOpenLyricsDisplay}
-              </a>
-              <button
-                type="button"
-                onClick={() => void copyDisplayUrl('lyrics')}
-                className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {copiedUrlKind === 'lyrics' ? t.liveUrlCopied : t.liveCopyLyricsUrl}
-              </button>
-              <a
-                href={remoteControlPath}
-                className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {t.remoteOpenLink}
-              </a>
-              <button
-                type="button"
-                onClick={() => void copyDisplayUrl('remote')}
-                className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                {copiedUrlKind === 'remote' ? t.remoteCopiedUrl : t.remoteCopyUrl}
-              </button>
-              <button
-                type="button"
-                onClick={() => setQrModalTarget('remote')}
-                className="rounded-md border border-sky-500/60 bg-sky-500/10 px-3 py-1.5 font-medium text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
-              >
-                {t.qrOpenModal}
-              </button>
-            </div>
-          </div>
-
-          {displays.length === 0 ? (
-            <p className="rounded-md border border-dashed border-slate-300 px-3 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-              {t.liveNoDisplays}
-            </p>
-          ) : (
-            <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-              {displays.map((dsp) => (
-                <li
-                  key={dsp.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-sm"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{dsp.label}</p>
-                    <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                      {dsp.id} ·{' '}
-                      {dsp.profile === 'stage'
-                        ? t.stage
-                        : dsp.profile === 'obs'
-                          ? t.obs
-                          : dsp.profile === 'lyrics'
-                            ? t.lyrics
-                            : t.main}
-                    </p>
-                  </div>
-
-                  {canControlLive && (
-                    <label className="flex items-center gap-2 text-xs">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {t.liveDisplayProfileLabel}
-                      </span>
-                      <select
-                        aria-label={`${t.liveDisplayProfileLabel} ${dsp.label}`}
-                        value={dsp.profile}
-                        onChange={(e) =>
-                          sendCommand({
-                            action: 'assign_display_profile',
-                            displayId: dsp.id,
-                            profile: e.target.value as OutputProfile,
-                          })
-                        }
-                        className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-                      >
-                        <option value="main">{t.main}</option>
-                        <option value="stage">{t.stage}</option>
-                        <option value="obs">{t.obs}</option>
-                        <option value="lyrics">{t.lyrics}</option>
-                      </select>
-                    </label>
-                  )}
-                </li>
-              ))}
-            </ul>
+      {/* Announcement Overlay Banner Card */}
+      <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">{t.liveAnnouncementHeading}</h3>
+          {liveState?.announcement?.active && (
+            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+              ON AIR
+            </span>
           )}
-        </section>
+        </div>
 
-        {/* Live Session Audio Recording (§2.2) */}
-        {canControlLive && (
-          <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <input
+          type="text"
+          maxLength={240}
+          aria-label={t.liveAnnouncementHeading}
+          placeholder={t.liveAnnouncementPlaceholder}
+          value={announcementText}
+          onChange={(e) => setAnnouncementText(e.target.value)}
+          className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+        />
+
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <label className="space-y-1">
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              {t.liveAnnouncementPositionLabel}
+            </span>
+            <select
+              aria-label={t.liveAnnouncementPositionLabel}
+              value={announcementPosition}
+              onChange={(e) =>
+                setAnnouncementPosition(e.target.value as 'bottom' | 'top')
+              }
+              className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+            >
+              <option value="bottom">{t.liveAnnouncementPositions.bottom}</option>
+              <option value="top">{t.liveAnnouncementPositions.top}</option>
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              {t.liveAnnouncementStyleLabel}
+            </span>
+            <select
+              aria-label={t.liveAnnouncementStyleLabel}
+              value={announcementStyle}
+              onChange={(e) =>
+                setAnnouncementStyle(e.target.value as 'banner' | 'ticker')
+              }
+              className="w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+            >
+              <option value="banner">{t.liveAnnouncementStyles.banner}</option>
+              <option value="ticker">{t.liveAnnouncementStyles.ticker}</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            disabled={!announcementText.trim()}
+            onClick={() =>
+              sendCommand({
+                action: 'set_announcement',
+                announcement: {
+                  active: true,
+                  text: announcementText.trim(),
+                  position: announcementPosition,
+                  style: announcementStyle,
+                },
+              })
+            }
+            className="rounded-md bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-40"
+          >
+            {t.liveAnnouncementPublish}
+          </button>
+          {liveState?.announcement?.active && (
+            <button
+              type="button"
+              onClick={() =>
+                sendCommand({
+                  action: 'set_announcement',
+                  announcement: { active: false, text: '' },
+                })
+              }
+              className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              {t.liveAnnouncementClear}
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+{/* Intelligent Slide Automation & Singing Recognition (RF-12) */ }
+{
+  canControlLive && (
+    <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      {(() => {
+        const autoState = liveState?.automation ?? DEFAULT_LIVE_AUTOMATION_STATE;
+        const isActive = autoState.mode !== 'off';
+        return (
+          <>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold">{t.liveAudioRecHeading}</h3>
+                  <h3 className="text-sm font-semibold">{t.liveAutomationHeading}</h3>
                   <span
-                    className={`rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${recState === 'recording'
-                      ? 'bg-red-500/20 text-red-700 dark:text-red-300'
-                      : recState === 'paused'
-                        ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                    className={`rounded px-2 py-0.5 text-[11px] font-bold uppercase ${autoState.mode === 'auto'
+                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                      : autoState.mode === 'assist'
+                        ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300'
                         : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                       }`}
                   >
-                    {recState === 'recording'
-                      ? 'REC'
-                      : recState === 'paused'
-                        ? t.liveAudioRecPause
-                        : 'IDLE'}{' '}
-                    · {formatRecClock(recSeconds)}
+                    {t.liveAutomationModes[autoState.mode]}
                   </span>
+                  {autoState.autoAdvanced && (
+                    <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                      {t.liveAutomationAutoAdvancedBadge}
+                    </span>
+                  )}
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {t.liveAudioRecDescription}
+                  {t.liveAutomationDescription}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                {recState === 'idle' || recState === 'stopped' ? (
+              {isActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopMicrophoneListening();
+                    sendCommand({
+                      action: 'set_automation',
+                      automation: { mode: 'off' },
+                    });
+                  }}
+                  className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
+                >
+                  {t.liveAutomationDisableNowButton}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="space-y-1 text-xs">
+                <span className="block font-medium text-slate-600 dark:text-slate-300">
+                  {t.liveAutomationModeLabel}
+                </span>
+                <select
+                  aria-label={t.liveAutomationModeLabel}
+                  value={autoState.mode}
+                  onChange={(e) => {
+                    const nextMode = e.target.value as AutomationMode;
+                    if (nextMode === 'off') {
+                      stopMicrophoneListening();
+                    }
+                    sendCommand({
+                      action: 'set_automation',
+                      automation: { mode: nextMode },
+                    });
+                  }}
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                >
+                  {AUTOMATION_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {t.liveAutomationModes[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1 text-xs">
+                <span className="block font-medium text-slate-600 dark:text-slate-300">
+                  {t.liveAutomationProviderLabel}
+                </span>
+                <select
+                  aria-label={t.liveAutomationProviderLabel}
+                  value={autoState.provider}
+                  onChange={(e) =>
+                    sendCommand({
+                      action: 'set_automation',
+                      automation: { provider: e.target.value as SttProviderId },
+                    })
+                  }
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                >
+                  {STT_PROVIDERS.map((p) => (
+                    <option key={p} value={p}>
+                      {t.liveAutomationProviders[p]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1 text-xs">
+                <span className="block font-medium text-slate-600 dark:text-slate-300">
+                  {t.liveAutomationLanguageLabel}
+                </span>
+                <select
+                  aria-label={t.liveAutomationLanguageLabel}
+                  value={autoState.language}
+                  onChange={(e) =>
+                    sendCommand({
+                      action: 'set_automation',
+                      automation: { language: e.target.value },
+                    })
+                  }
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                >
+                  <option value="it-IT">Italiano (it-IT)</option>
+                  <option value="en-US">English (en-US)</option>
+                  <option value="es-ES">Español (es-ES)</option>
+                  <option value="fr-FR">Français (fr-FR)</option>
+                  <option value="de-DE">Deutsch (de-DE)</option>
+                  <option value="pt-BR">Português (pt-BR)</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 text-xs">
+                <span className="block font-medium text-slate-600 dark:text-slate-300">
+                  {t.liveAutomationThresholdLabel} (
+                  {Math.round(autoState.confidenceThreshold * 100)}%)
+                </span>
+                <select
+                  aria-label={t.liveAutomationThresholdLabel}
+                  value={String(autoState.confidenceThreshold)}
+                  onChange={(e) =>
+                    sendCommand({
+                      action: 'set_automation',
+                      automation: { confidenceThreshold: Number(e.target.value) },
+                    })
+                  }
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs tabular-nums dark:border-slate-700"
+                >
+                  <option value="0.45">45%</option>
+                  <option value="0.6">60%</option>
+                  <option value="0.7">70%</option>
+                  <option value="0.8">80%</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={autoState.allowSectionJumps}
+                  onChange={(e) =>
+                    sendCommand({
+                      action: 'set_automation',
+                      automation: { allowSectionJumps: e.target.checked },
+                    })
+                  }
+                />
+                <span>{t.liveAutomationAllowJumpsLabel}</span>
+              </label>
+
+              {isActive && autoState.provider === 'browser_speech' && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void startAudioRecording()}
-                    className="rounded-md bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-500"
+                    onClick={() =>
+                      micListening ? stopMicrophoneListening() : startMicrophoneListening()
+                    }
+                    className={`rounded-md px-3 py-1.5 font-semibold text-white ${micListening
+                      ? 'bg-amber-600 hover:bg-amber-500'
+                      : 'bg-sky-600 hover:bg-sky-500'
+                      }`}
                   >
-                    {t.liveAudioRecStart}
+                    {micListening ? t.liveAutomationMicStop : t.liveAutomationMicStart}
                   </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={pauseOrResumeAudioRecording}
-                      className="rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                    >
-                      {recState === 'paused' ? t.liveAudioRecResume : t.liveAudioRecPause}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={stopAudioRecording}
-                      className="rounded-md bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-                    >
-                      {t.liveAudioRecStop}
-                    </button>
-                  </>
-                )}
-                {recDownloadUrl && (
-                  <a
-                    href={recDownloadUrl}
-                    download={recFilename}
-                    className="rounded-md border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-800 no-underline hover:bg-emerald-500/25 dark:text-emerald-300"
+                </div>
+              )}
+            </div>
+
+            {!micSupported && autoState.provider === 'browser_speech' && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                {t.liveAutomationMicUnsupported}
+              </p>
+            )}
+
+            {isActive && (
+              <div className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                <form onSubmit={handleSendTranscript} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    maxLength={320}
+                    aria-label={t.liveAutomationTranscriptPlaceholder}
+                    placeholder={t.liveAutomationTranscriptPlaceholder}
+                    value={transcriptInput}
+                    onChange={(e) => setTranscriptInput(e.target.value)}
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!transcriptInput.trim()}
+                    className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
                   >
-                    {t.liveAudioRecDownload}
-                  </a>
+                    {t.liveAutomationSendTranscriptButton}
+                  </button>
+                </form>
+
+                {autoState.lastTranscript && (
+                  <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <div>
+                      <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {t.liveAutomationLastTranscriptLabel}
+                      </span>
+                      <p className="mt-0.5 italic text-slate-800 dark:text-slate-200">
+                        “{autoState.lastTranscript}”
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {t.liveAutomationMatchedSlideLabel}
+                      </span>
+                      <p className="mt-0.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                        {autoState.matchedSlideIndex !== null
+                          ? `#${autoState.matchedSlideIndex + 1}${autoState.matchedSectionLabel
+                            ? ` · ${autoState.matchedSectionLabel}`
+                            : ''
+                          } (${Math.round(autoState.confidence * 100)}%)`
+                          : '—'}
+                      </p>
+                      {autoState.matchedSlideIndex !== null &&
+                        liveState &&
+                        autoState.matchedSlideIndex !== liveState.slideIndex && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendCommand({
+                                action: 'goto',
+                                slideIndex: autoState.matchedSlideIndex!,
+                              })
+                            }
+                            className="mt-1.5 rounded bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+                          >
+                            {t.liveAutomationApplyMatchButton} (#
+                            {autoState.matchedSlideIndex + 1})
+                          </button>
+                        )}
+                    </div>
+
+                    <div>
+                      <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {t.liveAutomationPredictedNextLabel}
+                      </span>
+                      <p className="mt-0.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                        {autoState.predictedNextSlideIndex !== null
+                          ? `#${autoState.predictedNextSlideIndex + 1}${autoState.predictedNextSectionLabel
+                            ? ` · ${autoState.predictedNextSectionLabel}`
+                            : ''
+                          }`
+                          : '—'}
+                      </p>
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-          </section>
-        )}
-      </div>
+            )}
+          </>
+        );
+      })()}
+    </section>
+  )
+}
 
-      {qrModalTarget && (
-        <LaunchQrModal
-          t={t}
-          workspaceId={workspaceId}
-          initialTarget={qrModalTarget}
-          onClose={() => setQrModalTarget(null)}
-        />
-      )}
+{/* Connected Displays & Output Launcher (RF-05, RF-11) */ }
+<section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+  <div className="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h3 className="text-sm font-semibold">
+        {t.liveDisplaysHeading}{' '}
+        <span className="font-normal text-slate-500 tabular-nums dark:text-slate-400">
+          ({displays.length})
+        </span>
+      </h3>
+      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+        {t.liveDisplaysDescription}
+      </p>
     </div>
+
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <a
+        href={mainDisplayPath}
+        target="_blank"
+        rel="noreferrer"
+        className="whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white no-underline hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+      >
+        {t.liveOpenMainDisplay}
+      </a>
+      <button
+        type="button"
+        onClick={() => void copyDisplayUrl('main')}
+        className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {copiedUrlKind === 'main' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.main})`}
+      </button>
+      <a
+        href={stageDisplayPath}
+        target="_blank"
+        rel="noreferrer"
+        className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {t.liveOpenStageDisplay}
+      </a>
+      <button
+        type="button"
+        onClick={() => void copyDisplayUrl('stage')}
+        className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {copiedUrlKind === 'stage' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.stage})`}
+      </button>
+      <a
+        href={obsDisplayPath}
+        target="_blank"
+        rel="noreferrer"
+        className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {t.liveOpenObsDisplay}
+      </a>
+      <button
+        type="button"
+        onClick={() => void copyDisplayUrl('obs')}
+        className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {copiedUrlKind === 'obs' ? t.liveUrlCopied : `${t.liveCopyUrl} (${t.obs})`}
+      </button>
+      <a
+        href={lyricsDisplayPath}
+        target="_blank"
+        rel="noreferrer"
+        className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {t.liveOpenLyricsDisplay}
+      </a>
+      <button
+        type="button"
+        onClick={() => void copyDisplayUrl('lyrics')}
+        className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {copiedUrlKind === 'lyrics' ? t.liveUrlCopied : t.liveCopyLyricsUrl}
+      </button>
+      <a
+        href={remoteControlPath}
+        className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 font-medium no-underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {t.remoteOpenLink}
+      </a>
+      <button
+        type="button"
+        onClick={() => void copyDisplayUrl('remote')}
+        className="rounded-md border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        {copiedUrlKind === 'remote' ? t.remoteCopiedUrl : t.remoteCopyUrl}
+      </button>
+      <button
+        type="button"
+        onClick={() => setQrModalTarget('remote')}
+        className="rounded-md border border-sky-500/60 bg-sky-500/10 px-3 py-1.5 font-medium text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+      >
+        {t.qrOpenModal}
+      </button>
+    </div>
+  </div>
+
+  {displays.length === 0 ? (
+    <p className="rounded-md border border-dashed border-slate-300 px-3 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+      {t.liveNoDisplays}
+    </p>
+  ) : (
+    <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+      {displays.map((dsp) => (
+        <li
+          key={dsp.id}
+          className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-sm"
+        >
+          <div className="min-w-0">
+            <p className="truncate font-medium">{dsp.label}</p>
+            <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              {dsp.id} ·{' '}
+              {dsp.profile === 'stage'
+                ? t.stage
+                : dsp.profile === 'obs'
+                  ? t.obs
+                  : dsp.profile === 'lyrics'
+                    ? t.lyrics
+                    : t.main}
+            </p>
+          </div>
+
+          {canControlLive && (
+            <label className="flex items-center gap-2 text-xs">
+              <span className="text-slate-500 dark:text-slate-400">
+                {t.liveDisplayProfileLabel}
+              </span>
+              <select
+                aria-label={`${t.liveDisplayProfileLabel} ${dsp.label}`}
+                value={dsp.profile}
+                onChange={(e) =>
+                  sendCommand({
+                    action: 'assign_display_profile',
+                    displayId: dsp.id,
+                    profile: e.target.value as OutputProfile,
+                  })
+                }
+                className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+              >
+                <option value="main">{t.main}</option>
+                <option value="stage">{t.stage}</option>
+                <option value="obs">{t.obs}</option>
+                <option value="lyrics">{t.lyrics}</option>
+              </select>
+            </label>
+          )}
+        </li>
+      ))}
+    </ul>
+  )}
+</section>
+
+{/* Live Session Audio Recording (§2.2) */ }
+{
+  canControlLive && (
+    <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold">{t.liveAudioRecHeading}</h3>
+            <span
+              className={`rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${recState === 'recording'
+                ? 'bg-red-500/20 text-red-700 dark:text-red-300'
+                : recState === 'paused'
+                  ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                  : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+            >
+              {recState === 'recording'
+                ? 'REC'
+                : recState === 'paused'
+                  ? t.liveAudioRecPause
+                  : 'IDLE'}{' '}
+              · {formatRecClock(recSeconds)}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {t.liveAudioRecDescription}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {recState === 'idle' || recState === 'stopped' ? (
+            <button
+              type="button"
+              onClick={() => void startAudioRecording()}
+              className="rounded-md bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-500"
+            >
+              {t.liveAudioRecStart}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={pauseOrResumeAudioRecording}
+                className="rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                {recState === 'paused' ? t.liveAudioRecResume : t.liveAudioRecPause}
+              </button>
+              <button
+                type="button"
+                onClick={stopAudioRecording}
+                className="rounded-md bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              >
+                {t.liveAudioRecStop}
+              </button>
+            </>
+          )}
+          {recDownloadUrl && (
+            <a
+              href={recDownloadUrl}
+              download={recFilename}
+              className="rounded-md border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-800 no-underline hover:bg-emerald-500/25 dark:text-emerald-300"
+            >
+              {t.liveAudioRecDownload}
+            </a>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+      </div >
+
+  { qrModalTarget && (
+    <LaunchQrModal
+      t={t}
+      workspaceId={workspaceId}
+      initialTarget={qrModalTarget}
+      onClose={() => setQrModalTarget(null)}
+    />
+  )}
+    </div >
   );
 }

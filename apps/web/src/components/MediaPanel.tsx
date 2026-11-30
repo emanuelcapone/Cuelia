@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } fr
 import type { Socket } from 'socket.io-client';
 import {
   IMAGE_FIT_MODES,
-  isPdfMimeType,
+  isPresentationMimeType,
   mediaAssetToScheduleItem,
   type ImageFitMode,
   type LiveCommandAck,
@@ -237,7 +237,7 @@ export function MediaPanel({
                 id="media-file"
                 type="file"
                 required
-                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,application/pdf"
+                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,application/pdf,.ppt,.pptx,.pps,.ppsx,.odp"
                 onChange={handleFileChange}
                 className="w-full text-xs"
               />
@@ -350,7 +350,7 @@ export function MediaPanel({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {assets.map((asset) => {
               const isVideo = asset.mimeType.startsWith('video/');
-              const isPdf = isPdfMimeType(asset.mimeType);
+              const isPresentation = isPresentationMimeType(asset.mimeType);
               return (
                 <article
                   key={asset.id}
@@ -366,7 +366,7 @@ export function MediaPanel({
                         playsInline
                         className={`h-full w-full ${FIT_CLASSES[asset.fitMode]}`}
                       />
-                    ) : isPdf ? (
+                    ) : isPresentation ? (
                       <div className="flex h-full w-full flex-col items-center justify-center bg-slate-900 p-4 text-center text-white">
                         <span className="rounded bg-amber-500/20 px-2.5 py-1 text-xs font-bold tracking-wider text-amber-300 uppercase">
                           {t.mediaPdfBadge}
@@ -393,7 +393,7 @@ export function MediaPanel({
                       <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                         {asset.mimeType.replace(/^(image|video|application)\//, '').toUpperCase()} ·{' '}
                         {formatBytes(asset.sizeBytes)}
-                        {isPdf
+                        {isPresentation
                           ? ` · ${Math.max(1, asset.width || 1)} ${t.mediaPagesCountLabel}`
                           : asset.width > 0 && asset.height > 0
                             ? ` · ${asset.width}×${asset.height}`
@@ -407,7 +407,7 @@ export function MediaPanel({
                   </div>
 
                   <div className="space-y-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
-                    {canWrite && !isPdf && (
+                    {canWrite && !isPresentation && (
                       <select
                         aria-label={`${t.mediaFitLabel} ${asset.title}`}
                         value={asset.fitMode}

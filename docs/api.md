@@ -74,7 +74,7 @@ I comandi non hanno chiavi di idempotenza. Dopo un timeout leggere lo stato prim
 | Scalette e relativo ordine/elementi | `/schedules`, PATCH `/schedules/:id`, duplicazione e archivio |
 | Temi e tema predefinito | `/themes`, `/themes/:id`, `/themes/:id/default` |
 | Media e file | `/media`, `/media/:id`, `/media/:id/file` |
-| Bibbia, ricerca, passi e import | `/bible/translations` e sottorisorse `books`, `passage`, `search`, `import` |
+| Bibbia, ricerca, passi e import | `/bible/translations`, `PATCH /bible/translations/:id` e sottorisorse `books`, `passage`, `search`, `import` |
 | Backup/restore logico dello spazio | `/workspaces/:id/backup`, `/workspaces/:id/backup/restore` (non sostituisce il backup PostgreSQL/media) |
 | Regia, video, annunci, countdown, sottotitoli, profili display | `/live/state`, `/live/commands`, `/live/launch-links`, `/live/qr` |
 | Anteprima e bozza traduzione | `/live/preview`, `/translations/draft` |

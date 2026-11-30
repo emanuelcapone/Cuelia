@@ -151,6 +151,8 @@ test('bootstraps admin, manages songs, schedules & live multi-display sync (RF-0
   await page.getByRole('button', { name: 'Crea nuovo amministratore' }).click();
 
   // Admin B is strictly isolated: cannot see Spazio A's song or Operatore A.
+  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Libreria canti' }).click();
   await expect(page.getByRole('heading', { name: 'Libreria canti' })).toBeVisible();
   await expect(page.getByText('La Tua Bontà')).toHaveCount(0);
 

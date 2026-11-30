@@ -165,7 +165,7 @@ export function App() {
     setLocale(nextSession.user.locale);
     const preferredWorkspace = requestedWorkspaceFromQuery || nextSession.user.workspaceId;
     setSelectedWorkspaceId(preferredWorkspace);
-    setActiveTab(nextSession.user.role === 'remote' ? 'remote' : 'songs');
+    setActiveTab(nextSession.user.role === 'remote' ? 'remote' : 'live');
     void refreshWorkspaces(preferredWorkspace);
   }
 

@@ -869,7 +869,7 @@ export function LiveControlPanel({
 
           {/* Bottom pane: Quelea-style Tabbed Library (Songs | Bibles | Images) */}
           <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-            <div className="flex border-b border-slate-200 text-xs dark:border-slate-800" role="tablist">
+            <div className="flex border-b border-slate-200 text-xs dark:border-slate-800">
               {(
                 [
                   ['songs', t.liveLibraryTabSongs],
@@ -882,8 +882,7 @@ export function LiveControlPanel({
                   <button
                     key={tabId}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
+                    aria-pressed={active}
                     onClick={() => setLibraryTab(tabId)}
                     className={`-mb-px border-b-2 px-3 py-1.5 font-medium transition-colors ${
                       active

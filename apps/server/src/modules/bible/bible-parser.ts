@@ -8,7 +8,7 @@ export interface ParsedBibleImport {
   books: StoredBibleBook[];
 }
 
-export const MAX_BIBLE_IMPORT_CHARS = 6_000_000;
+export const MAX_BIBLE_IMPORT_CHARS = 25_000_000;
 
 export function normalizeLookupText(value: string): string {
   return value
@@ -42,25 +42,33 @@ function readXmlAttr(tagAttrs: string, attrName: string): string {
 }
 
 function parseJsonBible(content: string): ParsedBibleImport {
-  const parsed = JSON.parse(content) as Record<string, unknown>;
-  if (!parsed || typeof parsed !== 'object') {
+  const parsedRaw = JSON.parse(content) as unknown;
+  const isArrayRoot = Array.isArray(parsedRaw);
+  const parsed = (!isArrayRoot && parsedRaw && typeof parsedRaw === 'object'
+    ? parsedRaw
+    : {}) as Record<string, unknown>;
+  if (!isArrayRoot && (!parsedRaw || typeof parsedRaw !== 'object')) {
     throw new Error('INVALID_BIBLE_JSON');
   }
 
   const code = String(parsed.code ?? 'CUSTOM').trim().toUpperCase().slice(0, 16) || 'CUSTOM';
   const name = String(parsed.name ?? code).trim().slice(0, 120) || code;
   const language = String(parsed.language ?? 'it').trim().toLowerCase().slice(0, 16) || 'it';
-  const rawBooks = Array.isArray(parsed.books) ? parsed.books : [];
+  const rawBooks = isArrayRoot
+    ? parsedRaw
+    : Array.isArray(parsed.books)
+      ? parsed.books
+      : [];
 
   const books: StoredBibleBook[] = [];
   for (let i = 0; i < Math.min(rawBooks.length, 100); i += 1) {
     const rawBook = rawBooks[i];
     if (!rawBook || typeof rawBook !== 'object') continue;
     const obj = rawBook as Record<string, unknown>;
-    const bookName = String(obj.name ?? '').trim().slice(0, 80);
+    const bookName = String(obj.name ?? obj.abbrev ?? '').trim().slice(0, 80);
     if (!bookName) continue;
     const bookId =
-      String(obj.id ?? bookName.slice(0, 3))
+      String(obj.id ?? obj.abbrev ?? bookName.slice(0, 3))
         .trim()
         .toUpperCase()
         .replace(/[^A-Z0-9_-]/g, '')
@@ -71,10 +79,25 @@ function parseJsonBible(content: string): ParsedBibleImport {
           .map((a) => a.trim().toLowerCase())
           .filter(Boolean)
           .slice(0, 12)
-      : [];
+      : typeof obj.abbrev === 'string' && obj.abbrev.trim()
+        ? [obj.abbrev.trim().toLowerCase()]
+        : [];
 
     const chapters: Record<string, Record<string, string>> = {};
-    if (obj.chapters && typeof obj.chapters === 'object' && !Array.isArray(obj.chapters)) {
+    if (Array.isArray(obj.chapters)) {
+      for (let cIdx = 0; cIdx < obj.chapters.length; cIdx += 1) {
+        const chapArr = obj.chapters[cIdx];
+        if (!Array.isArray(chapArr)) continue;
+        const verses: Record<string, string> = {};
+        for (let vIdx = 0; vIdx < chapArr.length; vIdx += 1) {
+          const vText = typeof chapArr[vIdx] === 'string' ? chapArr[vIdx].trim().slice(0, 2000) : '';
+          if (vText) verses[String(vIdx + 1)] = vText;
+        }
+        if (Object.keys(verses).length > 0) {
+          chapters[String(cIdx + 1)] = verses;
+        }
+      }
+    } else if (obj.chapters && typeof obj.chapters === 'object') {
       for (const [chapKey, chapVal] of Object.entries(obj.chapters as Record<string, unknown>)) {
         const chapNum = String(Number.parseInt(chapKey, 10));
         if (!Number.isFinite(Number(chapNum)) || Number(chapNum) < 1) continue;
@@ -179,25 +202,22 @@ function parseZefaniaXml(rawXml: string, fallbackMeta?: { code?: string; name?: 
 function parseOsisXml(rawXml: string, fallbackMeta?: { code?: string; name?: string; language?: string }): ParsedBibleImport {
   const xml = stripUnsafeXmlDeclarations(rawXml);
   const booksById = new Map<string, StoredBibleBook>();
-  const verseRe = /<verse\b([^>]*)>([\s\S]*?)<\/verse>/gi;
-  let match: RegExpExecArray | null;
 
-  while ((match = verseRe.exec(xml)) !== null) {
-    const osisId = readXmlAttr(match[1] ?? '', 'osisID');
+  const addOsisVerse = (osisId: string, rawBody: string) => {
     const parts = osisId.split('.');
-    if (parts.length < 3) continue;
+    if (parts.length < 3) return;
     const rawBook = parts[0]!.trim();
     const chapNum = String(Number.parseInt(parts[1]!, 10));
     const verseNum = String(Number.parseInt(parts[2]!, 10));
     if (!rawBook || !Number.isFinite(Number(chapNum)) || !Number.isFinite(Number(verseNum))) {
-      continue;
+      return;
     }
 
-    const text = decodeXmlEntities((match[2] ?? '').replace(/<[^>]+>/g, ' '))
+    const text = decodeXmlEntities(rawBody.replace(/<[^>]+>/g, ' '))
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 2000);
-    if (!text) continue;
+    if (!text) return;
 
     const bookId = rawBook.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
     let book = booksById.get(bookId);
@@ -207,6 +227,22 @@ function parseOsisXml(rawXml: string, fallbackMeta?: { code?: string; name?: str
     }
     if (!book.chapters[chapNum]) book.chapters[chapNum] = {};
     book.chapters[chapNum]![verseNum] = text;
+  };
+
+  const verseRe = /<verse\b([^>]*)>([\s\S]*?)<\/verse>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = verseRe.exec(xml)) !== null) {
+    addOsisVerse(readXmlAttr(match[1] ?? '', 'osisID'), match[2] ?? '');
+  }
+
+  if (booksById.size === 0) {
+    const milestoneRe = /<verse\b([^>]*)\bosisID\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*\/>([\s\S]*?)(?=<verse\b[^>]*\beID=|<\/chapter>|<\/div>|$)/gi;
+    while ((match = milestoneRe.exec(xml)) !== null) {
+      const osisId = decodeXmlEntities((match[2] ?? match[3] ?? '').trim());
+      if (osisId) {
+        addOsisVerse(osisId, match[4] ?? '');
+      }
+    }
   }
 
   const books = [...booksById.values()];
@@ -238,7 +274,7 @@ export function parseBibleImport(input: {
 
   let effectiveFormat = input.format;
   if (effectiveFormat === 'auto') {
-    if (trimmed.startsWith('{')) {
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       effectiveFormat = 'json';
     } else if (/<XMLBIBLE\b/i.test(trimmed) || /<BIBLEBOOK\b/i.test(trimmed)) {
       effectiveFormat = 'zefania_xml';

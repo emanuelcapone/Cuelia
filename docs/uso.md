@@ -44,7 +44,8 @@ Per aprire **Telecomando** o uno dei monitor direttamente da telefono o iPad, us
 ## Gestire la proiezione
 
 1. All'accesso, la schermata iniziale è **Regia live (Live control)** con vista a tre colonne: a sinistra la **Scaletta del culto** e la libreria rapida (**Canti**, **Bibbia**, **Immagini**), al centro **Preview** (elenco slide sopra e anteprima 16:9 sotto) e a destra **Live** (elenco slide, controlli modalità e monitor 16:9).
-2. Preparare la slide in **Preview**; usare il comando **Invia Live** (o doppio click su una slide/elemento) per cambiare ciò che vede la sala.
+2. Dalla libreria rapida in basso è possibile caricare in Preview oppure aggiungere subito alla scaletta attiva canti (`+`), passi biblici (`+ Scaletta`, anche con seconda traduzione) e immagini/video/PDF (`+`); anche il **Timer & Countdown** può essere aggiunto alla scaletta e proiettato automaticamente quando viene mandato in Live.
+3. Preparare la slide in **Preview**; usare il comando **Invia Live** (o doppio click su una slide/elemento) per cambiare ciò che vede la sala.
 3. Avanzare o tornare indietro, oppure selezionare direttamente la slide. Usare i comandi di schermo nero, pulizia testo o logo quando necessari.
 4. Per il controllo da telefono usare **Telecomando (Remote)** o il percorso `/remote`, accedendo con un utente autorizzato.
 5. Se un display perde la connessione, conserva l'ultimo stato disponibile e tenta la riconnessione. Il contenuto rimasto visibile non prova che la connessione sia ancora attiva: controllare lo stato in regia.

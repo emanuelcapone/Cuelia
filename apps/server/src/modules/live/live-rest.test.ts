@@ -1,6 +1,12 @@
 import { afterEach, expect, it } from 'vitest';
 import { io, type Socket } from 'socket.io-client';
-import { DEFAULT_SLIDE_LAYOUT, type LiveCommandAction, type LiveCommandAck, type LiveStateSnapshot } from '../../../../../packages/contracts/src/index.js';
+import {
+  DEFAULT_SLIDE_LAYOUT,
+  countdownToScheduleItem,
+  type LiveCommandAction,
+  type LiveCommandAck,
+  type LiveStateSnapshot,
+} from '../../../../../packages/contracts/src/index.js';
 import { buildApp } from '../../app.js';
 import { MemoryLiveStateRepository } from './live-state-repository.js';
 
@@ -192,4 +198,59 @@ it('generates QR codes and launch links for remote and displays over REST with a
   expect(pngRes.statusCode).toBe(200);
   expect(pngRes.headers['content-type']).toContain('image/png');
   expect(pngRes.rawPayload.subarray(0, 4).toString('hex')).toBe('89504e47');
+});
+
+it('projects countdown schedule items on go_live and imports full-format Bibles (array JSON & OSIS milestones)', async () => {
+  const { app, headers, command } = await setup();
+
+  const countdownItem = countdownToScheduleItem({
+    durationSeconds: 180,
+    label: 'Inizio culto',
+    showOnMain: true,
+    showOnStage: true,
+  });
+  const liveCountdown = await command({ action: 'go_live', item: countdownItem });
+  expect(liveCountdown.statusCode).toBe(200);
+  expect(liveCountdown.json().state.itemKind).toBe('countdown');
+  expect(liveCountdown.json().state.countdown.active).toBe(true);
+  expect(liveCountdown.json().state.countdown.running).toBe(true);
+  expect(liveCountdown.json().state.countdown.durationSeconds).toBe(180);
+  expect(liveCountdown.json().state.countdown.label).toBe('Inizio culto');
+
+  const arrayJsonImport = await app.inject({
+    method: 'POST',
+    url: '/api/v1/bible/translations/import',
+    headers,
+    payload: {
+      format: 'auto',
+      code: 'NR06',
+      name: 'Nuova Riveduta 2006',
+      language: 'it',
+      content: JSON.stringify([
+        {
+          abbrev: 'gn',
+          name: 'Genesi',
+          chapters: [['In principio Dio creò i cieli e la terra.']],
+        },
+      ]),
+    },
+  });
+  expect(arrayJsonImport.statusCode).toBe(201);
+  expect(arrayJsonImport.json().translation.code).toBe('NR06');
+
+  const osisMilestoneImport = await app.inject({
+    method: 'POST',
+    url: '/api/v1/bible/translations/import',
+    headers,
+    payload: {
+      format: 'osis_xml',
+      code: 'WEB',
+      name: 'World English Bible',
+      language: 'en',
+      content:
+        '<osis><osisText><div type="book"><chapter osisID="John.3"><verse sID="John.3.16" osisID="John.3.16"/>For God so loved the world.<verse eID="John.3.16"/></chapter></div></osisText></osis>',
+    },
+  });
+  expect(osisMilestoneImport.statusCode).toBe(201);
+  expect(osisMilestoneImport.json().translation.code).toBe('WEB');
 });

@@ -32,7 +32,7 @@ curl --fail-with-body "$CUELIA_URL/api/v1/live/commands" \
   -d '{"action":"go_live","item":{"id":"welcome","kind":"custom_text","title":"Benvenuti","customBody":"Iniziamo tra poco"}}'
 ```
 
-Per una scaletta esistente: leggerla con `GET /api/v1/schedules/:id`, scegliere un elemento da `schedule.items` e inviarlo come `item` con `scheduleId` e `scheduleTitle`. `go_live` genera le slide e riporta l'uscita in modalità normale.
+Per una scaletta esistente: leggerla con `GET /api/v1/schedules/:id`, scegliere un elemento da `schedule.items` e inviarlo come `item` con `scheduleId` e `scheduleTitle`. `go_live` genera le slide e riporta l'uscita in modalità normale (se `item.kind === 'countdown'`, avvia e proietta anche il timer configurato in `item.countdownConfig`).
 
 Tutti gli action seguenti sono disponibili in `POST /api/v1/live/commands`; aggiungere `workspaceId` per uno spazio condiviso:
 

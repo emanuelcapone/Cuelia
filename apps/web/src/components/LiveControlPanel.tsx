@@ -18,6 +18,7 @@ import {
   type AutomationMode,
   type ConnectedDisplay,
   type ImageFitMode,
+  type LaunchLinkTarget,
   type LiveCommandAck,
   type LiveCommandPayload,
   type LiveOutputMode,
@@ -31,6 +32,7 @@ import {
   type SttProviderId,
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
+import { LaunchQrModal } from './LaunchQrModal';
 import { apiFetch } from '../lib/auth-api';
 import { listMediaAssets } from '../lib/media-api';
 import { listSchedules } from '../lib/schedules-api';
@@ -133,6 +135,7 @@ export function LiveControlPanel({
 }: LiveControlPanelProps) {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [songs, setSongs] = useState<Song[]>([]);
+  const [qrModalTarget, setQrModalTarget] = useState<LaunchLinkTarget | null>(null);
   const [themes, setThemes] = useState<PresentationTheme[]>([]);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2184,6 +2187,13 @@ export function LiveControlPanel({
                 >
                   {copiedUrlKind === 'remote' ? t.remoteCopiedUrl : t.remoteCopyUrl}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setQrModalTarget('remote')}
+                  className="rounded-md border border-sky-500/60 bg-sky-500/10 px-3 py-1.5 font-medium text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                >
+                  {t.qrOpenModal}
+                </button>
               </div>
             </div>
 
@@ -2313,6 +2323,15 @@ export function LiveControlPanel({
           )}
         </div>
       </div>
+
+      {qrModalTarget && (
+        <LaunchQrModal
+          t={t}
+          workspaceId={workspaceId}
+          initialTarget={qrModalTarget}
+          onClose={() => setQrModalTarget(null)}
+        />
+      )}
     </div>
   );
 }

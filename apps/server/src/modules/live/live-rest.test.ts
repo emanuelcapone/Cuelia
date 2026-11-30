@@ -124,3 +124,72 @@ it('enforces remote-control settings and theme lookup over REST and keeps automa
   expect(transcript.json().automation.lastTranscript).toBe('Alleluia');
   expect(await repo.findByWorkspace(user.workspaceId)).toEqual(transcript.json().state);
 });
+
+it('generates QR codes and launch links for remote and displays over REST with auth and validation', async () => {
+  const { app, user, headers } = await setup();
+
+  expect((await app.inject({ url: '/api/v1/live/launch-links' })).statusCode).toBe(401);
+  expect((await app.inject({ url: '/api/v1/live/qr?target=remote' })).statusCode).toBe(401);
+
+  expect((await app.inject({ url: '/api/v1/live/launch-links?workspaceId=other-ws', headers })).statusCode).toBe(403);
+  expect((await app.inject({ url: '/api/v1/live/qr?workspaceId=other-ws&target=remote', headers })).statusCode).toBe(403);
+
+  const invalidBase = await app.inject({ url: '/api/v1/live/launch-links?baseUrl=javascript:alert(1)', headers });
+  expect(invalidBase.statusCode).toBe(400);
+  expect(invalidBase.json().error).toBe('INVALID_BASE_URL');
+
+  const invalidTarget = await app.inject({ url: '/api/v1/live/qr?target=unknown', headers });
+  expect(invalidTarget.statusCode).toBe(400);
+  expect(invalidTarget.json().error).toBe('INVALID_QR_TARGET');
+
+  const invalidFormat = await app.inject({ url: '/api/v1/live/qr?target=remote&format=gif', headers });
+  expect(invalidFormat.statusCode).toBe(400);
+  expect(invalidFormat.json().error).toBe('INVALID_QR_FORMAT');
+
+  const launchRes = await app.inject({
+    url: '/api/v1/live/launch-links?baseUrl=http://192.168.1.42:3000',
+    headers,
+  });
+  expect(launchRes.statusCode).toBe(200);
+  const launchBody = launchRes.json();
+  expect(launchBody.workspaceId).toBe(user.workspaceId);
+  expect(launchBody.baseUrl).toBe('http://192.168.1.42:3000');
+  expect(launchBody.links.map((entry: { target: string }) => entry.target)).toEqual([
+    'remote',
+    'main',
+    'stage',
+    'obs',
+    'lyrics',
+  ]);
+  const remoteEntry = launchBody.links.find((entry: { target: string }) => entry.target === 'remote');
+  expect(remoteEntry.url).toBe(
+    `http://192.168.1.42:3000/remote?workspace=${encodeURIComponent(user.workspaceId)}`,
+  );
+  expect(remoteEntry.qrSvg).toContain('<svg');
+
+  const svgRes = await app.inject({
+    url: '/api/v1/live/qr?target=stage&baseUrl=https://cuelia.example.org',
+    headers,
+  });
+  expect(svgRes.statusCode).toBe(200);
+  expect(svgRes.headers['content-type']).toContain('image/svg+xml');
+  expect(svgRes.body).toContain('<svg');
+
+  const jsonRes = await app.inject({
+    url: '/api/v1/live/qr?target=main&format=json&baseUrl=https://cuelia.example.org',
+    headers,
+  });
+  expect(jsonRes.statusCode).toBe(200);
+  expect(jsonRes.json().url).toBe(
+    `https://cuelia.example.org/display/main?workspace=${encodeURIComponent(user.workspaceId)}`,
+  );
+  expect(jsonRes.json().qrSvg).toContain('<svg');
+
+  const pngRes = await app.inject({
+    url: '/api/v1/live/qr?target=remote&format=png&baseUrl=https://cuelia.example.org',
+    headers,
+  });
+  expect(pngRes.statusCode).toBe(200);
+  expect(pngRes.headers['content-type']).toContain('image/png');
+  expect(pngRes.rawPayload.subarray(0, 4).toString('hex')).toBe('89504e47');
+});

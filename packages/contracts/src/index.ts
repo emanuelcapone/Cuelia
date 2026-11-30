@@ -6,6 +6,35 @@ export function isOutputProfile(value: unknown): value is OutputProfile {
   return typeof value === 'string' && (OUTPUT_PROFILES as readonly string[]).includes(value);
 }
 
+export const LAUNCH_LINK_TARGETS = ['remote', 'main', 'stage', 'obs', 'lyrics'] as const;
+export type LaunchLinkTarget = (typeof LAUNCH_LINK_TARGETS)[number];
+
+export function isLaunchLinkTarget(value: unknown): value is LaunchLinkTarget {
+  return typeof value === 'string' && (LAUNCH_LINK_TARGETS as readonly string[]).includes(value);
+}
+
+export function buildLaunchLinkPath(target: LaunchLinkTarget, workspaceId: string): string {
+  const encodedWorkspace = encodeURIComponent(workspaceId);
+  return target === 'remote'
+    ? `/remote?workspace=${encodedWorkspace}`
+    : `/display/${target}?workspace=${encodedWorkspace}`;
+}
+
+export interface LaunchLinkEntry {
+  target: LaunchLinkTarget;
+  path: string;
+  url: string;
+  qrSvg: string;
+}
+
+export interface LiveLaunchLinksResponse {
+  workspaceId: string;
+  baseUrl: string;
+  isLoopbackRequest: boolean;
+  detectedLanUrls: string[];
+  links: LaunchLinkEntry[];
+}
+
 export type Locale = 'it' | 'en';
 export type ThemeMode = 'dark' | 'light';
 

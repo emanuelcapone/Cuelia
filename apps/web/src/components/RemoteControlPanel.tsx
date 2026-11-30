@@ -23,6 +23,7 @@ import {
   type UserRole,
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
+import { LaunchQrModal } from './LaunchQrModal';
 import { apiFetch } from '../lib/auth-api';
 import { listSchedules } from '../lib/schedules-api';
 import { listThemes } from '../lib/themes-api';
@@ -59,6 +60,7 @@ export function RemoteControlPanel({
   const [displays, setDisplays] = useState<ConnectedDisplay[]>([]);
   const [stageMessageInput, setStageMessageInput] = useState('');
   const [touchLocked, setTouchLocked] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -285,6 +287,13 @@ export function RemoteControlPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setQrOpen(true)}
+            className="min-h-[44px] rounded-md border border-sky-500/60 bg-sky-500/10 px-3.5 py-2 text-sm font-medium text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+          >
+            {t.qrOpenButtonShort}
+          </button>
           {canControlLive && !remoteBlockedByWorkspace && (
             <button
               type="button"
@@ -805,6 +814,15 @@ export function RemoteControlPanel({
           )}
         </aside>
       </div>
+
+      {qrOpen && (
+        <LaunchQrModal
+          t={t}
+          workspaceId={workspaceId}
+          initialTarget="remote"
+          onClose={() => setQrOpen(false)}
+        />
+      )}
     </div>
   );
 }

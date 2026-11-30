@@ -536,6 +536,28 @@ export interface Messages {
   liveAudioRecStop: string;
   liveAudioRecDownload: string;
   liveAudioRecClear: string;
+  qrOpenModal: string;
+  qrOpenButtonShort: string;
+  qrModalTitle: string;
+  qrModalDescription: string;
+  qrTargetLabel: string;
+  qrTargetRemote: string;
+  qrTargetMain: string;
+  qrTargetStage: string;
+  qrTargetLyrics: string;
+  qrTargetObs: string;
+  qrBaseUrlLabel: string;
+  qrBaseUrlPlaceholder: string;
+  qrBaseUrlApply: string;
+  qrDetectedLanLabel: string;
+  qrLoopbackWarning: string;
+  qrInvalidBaseUrl: string;
+  qrCopyUrl: string;
+  qrUrlCopied: string;
+  qrDownloadSvg: string;
+  qrOpenLink: string;
+  qrClose: string;
+  qrRemoteAuthHint: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -1158,6 +1180,31 @@ export const messages: Record<Locale, Messages> = {
     liveAudioRecStop: '⏹ Termina registrazione',
     liveAudioRecDownload: '⬇ Scarica registrazione (.wav)',
     liveAudioRecClear: 'Nuova registrazione',
+    qrOpenModal: 'QR Code (Telefono / iPad)',
+    qrOpenButtonShort: 'QR Code',
+    qrModalTitle: 'Apri su telefono o iPad',
+    qrModalDescription:
+      'Inquadra il QR Code con la fotocamera del telefono o dell’iPad per aprire subito il telecomando o un monitor.',
+    qrTargetLabel: 'Destinazione',
+    qrTargetRemote: 'Telecomando',
+    qrTargetMain: 'Display Principale',
+    qrTargetStage: 'Monitor Palco',
+    qrTargetLyrics: 'Mobile Lyrics',
+    qrTargetObs: 'Overlay OBS',
+    qrBaseUrlLabel: 'Indirizzo server raggiungibile in rete',
+    qrBaseUrlPlaceholder: 'es. http://192.168.1.50:3000',
+    qrBaseUrlApply: 'Aggiorna QR',
+    qrDetectedLanLabel: 'Indirizzi LAN rilevati:',
+    qrLoopbackWarning:
+      'Stai usando localhost: telefono e iPad non possono raggiungerlo. Seleziona un indirizzo IP della rete locale o inserisci l’URL del server.',
+    qrInvalidBaseUrl: 'Inserisci un URL valido che inizi con http:// o https://.',
+    qrCopyUrl: 'Copia URL',
+    qrUrlCopied: 'URL copiato',
+    qrDownloadSvg: 'Scarica SVG',
+    qrOpenLink: 'Apri link',
+    qrClose: 'Chiudi',
+    qrRemoteAuthHint:
+      'Nota: il Telecomando richiede l’accesso con un utente autorizzato (admin, operator o remote).',
   },
   en: {
     title: 'Cuelia',
@@ -1778,6 +1825,31 @@ export const messages: Record<Locale, Messages> = {
     liveAudioRecStop: '⏹ Stop recording',
     liveAudioRecDownload: '⬇ Download recording (.wav)',
     liveAudioRecClear: 'New recording',
+    qrOpenModal: 'QR Code (Phone / iPad)',
+    qrOpenButtonShort: 'QR Code',
+    qrModalTitle: 'Open on phone or iPad',
+    qrModalDescription:
+      'Scan the QR Code with your phone or iPad camera to open the remote control or a display directly.',
+    qrTargetLabel: 'Target',
+    qrTargetRemote: 'Remote Control',
+    qrTargetMain: 'Main Display',
+    qrTargetStage: 'Stage Monitor',
+    qrTargetLyrics: 'Mobile Lyrics',
+    qrTargetObs: 'OBS Overlay',
+    qrBaseUrlLabel: 'Reachable server address',
+    qrBaseUrlPlaceholder: 'e.g. http://192.168.1.50:3000',
+    qrBaseUrlApply: 'Update QR',
+    qrDetectedLanLabel: 'Detected LAN addresses:',
+    qrLoopbackWarning:
+      'You are using localhost: phones and iPads cannot reach it. Select a local network IP or enter the server URL.',
+    qrInvalidBaseUrl: 'Enter a valid URL starting with http:// or https://.',
+    qrCopyUrl: 'Copy URL',
+    qrUrlCopied: 'URL copied',
+    qrDownloadSvg: 'Download SVG',
+    qrOpenLink: 'Open link',
+    qrClose: 'Close',
+    qrRemoteAuthHint:
+      'Note: Remote Control requires signing in with an authorized user (admin, operator, or remote).',
   },
 };
 

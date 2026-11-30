@@ -11,6 +11,8 @@ I comandi live richiedono `live:control` (admin, operator e remote; viewer esclu
 ## Regia senza interfaccia
 
 - `GET /api/v1/live/state?workspaceId=<id>` restituisce `{ state, displays }`.
+- `GET /api/v1/live/launch-links?workspaceId=<id>&baseUrl=<url>` restituisce `{ workspaceId, baseUrl, isLoopbackRequest, detectedLanUrls, links }` con i collegamenti e i QR Code SVG per `remote`, `main`, `stage`, `obs` e `lyrics`. Se la richiesta arriva su `localhost`/`127.0.0.1` e non viene passato `baseUrl`, propone automaticamente il primo IP LAN rilevato.
+- `GET /api/v1/live/qr?target=<remote|main|stage|obs|lyrics>&workspaceId=<id>&baseUrl=<url>&format=<svg|png|json>` genera il QR Code per la singola destinazione (`svg` di default, `png` oppure `json` con `{ workspaceId, target, path, url, qrSvg }`). Restituisce `400` (`INVALID_QR_TARGET`, `INVALID_QR_FORMAT`, `INVALID_BASE_URL`), `401` se non autenticato o `403` (`FORBIDDEN_WORKSPACE`).
 - `POST /api/v1/live/commands` riceve `LiveCommandPayload` e restituisce `LiveCommandAck` (tipi in `packages/contracts/src/index.ts`): `{ ok: true, role, state, displays }`, oppure `{ ok: false, error, role? }`.
 - `POST /api/v1/live/preview`, JSON `{ "item": <ScheduleItem> }`, restituisce `{ slides }` senza modificare lo stato Live. Usa la stessa sanitizzazione e generazione di `go_live`.
 - `POST /api/v1/translations/draft`, JSON `{ "text": "...", "targetLanguage": "en" }`, restituisce `{ text, targetLanguage }`. Richiede autenticazione; ammette `it`/`en` e massimo 32.000 caratteri. È la bozza deterministica offline del client, da revisionare e salvare tramite le API dei contenuti; non è un servizio di traduzione generale.
@@ -74,7 +76,7 @@ I comandi non hanno chiavi di idempotenza. Dopo un timeout leggere lo stato prim
 | Media e file | `/media`, `/media/:id`, `/media/:id/file` |
 | Bibbia, ricerca, passi e import | `/bible/translations` e sottorisorse `books`, `passage`, `search`, `import` |
 | Backup/restore logico dello spazio | `/workspaces/:id/backup`, `/workspaces/:id/backup/restore` (non sostituisce il backup PostgreSQL/media) |
-| Regia, video, annunci, countdown, sottotitoli, profili display | `/live/state`, `/live/commands` |
+| Regia, video, annunci, countdown, sottotitoli, profili display | `/live/state`, `/live/commands`, `/live/launch-links`, `/live/qr` |
 | Anteprima e bozza traduzione | `/live/preview`, `/translations/draft` |
 | Configurazione STT e testo trascritto da sistemi terzi | `/automation/config`, `/automation/transcript` oppure i corrispondenti comandi live |
 

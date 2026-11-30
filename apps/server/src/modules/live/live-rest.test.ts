@@ -253,4 +253,31 @@ it('projects countdown schedule items on go_live and imports full-format Bibles 
   });
   expect(osisMilestoneImport.statusCode).toBe(201);
   expect(osisMilestoneImport.json().translation.code).toBe('WEB');
+
+  const batchSongRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/songs/import-batch',
+    headers,
+    payload: {
+      format: 'auto',
+      files: [
+        {
+          filename: 'Santo_Santo_Santo.txt',
+          content: 'Santo, santo, santo\nSignore onnipotente\n\nTutta la terra è piena',
+        },
+        {
+          filename: 'Alabanza_Eterna.txt',
+          content: 'Te alabamos Señor\nPor tu gran amor',
+        },
+      ],
+    },
+  });
+  expect(batchSongRes.statusCode).toBe(201);
+  expect(batchSongRes.json().importedCount).toBe(2);
+  expect(batchSongRes.json().songs.map((s: { title: string }) => s.title)).toEqual([
+    'Santo Santo Santo',
+    'Alabanza Eterna',
+  ]);
+  expect((await app.inject({ method: 'POST', url: '/api/v1/songs/import-batch', payload: { files: [] } })).statusCode).toBe(401);
+  expect((await app.inject({ method: 'POST', url: '/api/v1/songs/import-batch', headers, payload: { files: [] } })).statusCode).toBe(400);
 });

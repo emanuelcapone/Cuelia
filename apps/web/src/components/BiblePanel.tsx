@@ -22,6 +22,7 @@ import {
   searchBibleVerses,
 } from '../lib/bible-api';
 import { listSchedules, updateSchedule } from '../lib/schedules-api';
+import { getFavoriteBibleId, setFavoriteBibleId } from '../lib/favorites';
 
 interface BiblePanelProps {
   t: Messages;
@@ -42,6 +43,7 @@ export function BiblePanel({
 }: BiblePanelProps) {
   const [translations, setTranslations] = useState<BibleTranslationSummary[]>([]);
   const [selectedTranslationId, setSelectedTranslationId] = useState('');
+  const [favoriteBibleId, setFavoriteBibleIdState] = useState(() => getFavoriteBibleId(workspaceId));
   const [secondaryTranslationId, setSecondaryTranslationId] = useState('');
   const [books, setBooks] = useState<BibleBookSummary[]>([]);
   const [selectedBookId, setSelectedBookId] = useState('');
@@ -86,9 +88,13 @@ export function BiblePanel({
       setTargetScheduleId((prev) =>
         prev && schRes.schedules.some((s) => s.id === prev) ? prev : (schRes.schedules[0]?.id ?? ''),
       );
-      setSelectedTranslationId((prev) =>
-        prev && trList.some((tr) => tr.id === prev) ? prev : (trList[0]?.id ?? ''),
-      );
+      const storedFav = getFavoriteBibleId(workspaceId);
+      setFavoriteBibleIdState(storedFav);
+      setSelectedTranslationId((prev) => {
+        if (prev && trList.some((tr) => tr.id === prev)) return prev;
+        if (storedFav && trList.some((tr) => tr.id === storedFav)) return storedFav;
+        return trList[0]?.id ?? '';
+      });
     } catch {
       setFeedback({ kind: 'error', text: t.genericError });
     }
@@ -394,10 +400,31 @@ export function BiblePanel({
             >
               {translations.map((tr) => (
                 <option key={tr.id} value={tr.id}>
+                  {favoriteBibleId === tr.id ? '★ ' : ''}
                   {tr.code} — {tr.name} [{tr.language.toUpperCase()}] ({tr.isBuiltIn ? t.bibleBuiltInTag : t.bibleCustomTag})
                 </option>
               ))}
             </select>
+            {selectedTranslationId && (
+              <button
+                type="button"
+                title={t.bibleFavoriteToggleLabel}
+                aria-label={t.bibleFavoriteToggleLabel}
+                aria-pressed={favoriteBibleId === selectedTranslationId}
+                onClick={() => {
+                  const next = favoriteBibleId === selectedTranslationId ? '' : selectedTranslationId;
+                  setFavoriteBibleId(workspaceId, next || null);
+                  setFavoriteBibleIdState(next);
+                }}
+                className={`rounded-md border px-2.5 py-1 text-sm ${
+                  favoriteBibleId === selectedTranslationId
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                    : 'border-slate-300 text-slate-400 hover:text-amber-500 dark:border-slate-700'
+                }`}
+              >
+                {favoriteBibleId === selectedTranslationId ? '★' : '☆'}
+              </button>
+            )}
             {translations.length > 1 && (
               <select
                 aria-label={t.bibleSecondaryTranslationLabel}

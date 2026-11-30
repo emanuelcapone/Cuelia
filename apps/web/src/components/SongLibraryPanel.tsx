@@ -13,10 +13,12 @@ import {
   createSong,
   duplicateSong,
   importSongs,
+  importSongsBatch,
   listSongs,
   setSongArchived,
   updateSong,
 } from '../lib/songs-api';
+import { buildUpdatedFavoriteTags, isSongFavorite } from '../lib/favorites';
 
 interface SongLibraryPanelProps {
   t: Messages;
@@ -112,7 +114,11 @@ export function SongLibraryPanel({
   // Import state
   const [importFormat, setImportFormat] = useState<SongImportFormat>('auto');
   const [importContent, setImportContent] = useState('');
+  const [importBatchFiles, setImportBatchFiles] = useState<
+    Array<{ filename: string; content: string }>
+  >([]);
   const [importing, setImporting] = useState(false);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -393,16 +399,22 @@ export function SongLibraryPanel({
     URL.revokeObjectURL(url);
   }
 
-  function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImportContent(reader.result);
-      }
-    };
-    reader.readAsText(file, 'utf-8');
+  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const fileList = event.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    const loaded = await Promise.all(
+      files.map(async (file) => ({
+        filename: file.name,
+        content: await file.text(),
+      })),
+    );
+    setImportBatchFiles(loaded);
+    if (loaded.length === 1) {
+      setImportContent(loaded[0]!.content);
+    } else {
+      setImportContent('');
+    }
   }
 
   async function handleImportSubmit(event: FormEvent<HTMLFormElement>) {
@@ -411,12 +423,20 @@ export function SongLibraryPanel({
     setFeedback(null);
     setImporting(true);
     try {
-      const result = await importSongs({
-        workspaceId,
-        format: importFormat,
-        content: importContent,
-      });
+      const result =
+        importBatchFiles.length > 0
+          ? await importSongsBatch({
+              workspaceId,
+              format: importFormat,
+              files: importBatchFiles,
+            })
+          : await importSongs({
+              workspaceId,
+              format: importFormat,
+              content: importContent,
+            });
       setImportContent('');
+      setImportBatchFiles([]);
       setMode('editor');
       if (result.songs[0]) {
         setSelectedSongId(result.songs[0].id);
@@ -434,6 +454,38 @@ export function SongLibraryPanel({
       setImporting(false);
     }
   }
+
+  async function handleToggleFavorite(song: Song) {
+    try {
+      const updated = await updateSong(
+        song.id,
+        {
+          title: song.title,
+          author: song.author,
+          language: song.language,
+          musicalKey: song.musicalKey,
+          copyright: song.copyright,
+          ccliNumber: song.ccliNumber,
+          notes: song.notes,
+          tags: buildUpdatedFavoriteTags(song),
+          sections: song.sections,
+          defaultOrder: song.defaultOrder,
+        },
+        song.version,
+      );
+      setSongs((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      if (selectedSongId === updated.id && !dirty) {
+        setDraft(songToDraft(updated));
+      }
+    } catch {
+      setFeedback({ kind: 'error', text: t.genericError });
+    }
+  }
+
+  const displayedSongs = useMemo(() => {
+    const base = onlyFavorites ? songs.filter((s) => isSongFavorite(s)) : songs;
+    return [...base].sort((a, b) => Number(isSongFavorite(b)) - Number(isSongFavorite(a)));
+  }, [songs, onlyFavorites]);
 
   const hasActiveFilters = Boolean(query.trim() || selectedTag || includeArchived);
 
@@ -509,6 +561,19 @@ export function SongLibraryPanel({
               />
               <span>{t.songsShowArchived}</span>
             </label>
+
+            <button
+              type="button"
+              aria-pressed={onlyFavorites}
+              onClick={() => setOnlyFavorites((v) => !v)}
+              className={`rounded border px-2 py-1 text-xs font-medium ${
+                onlyFavorites
+                  ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                  : 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+              }`}
+            >
+              {t.favoriteOnlyFilter}
+            </button>
           </div>
         </div>
 
@@ -541,10 +606,27 @@ export function SongLibraryPanel({
             </div>
           ) : (
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-              {songs.map((item) => {
+              {displayedSongs.map((item) => {
                 const isSelected = mode === 'editor' && selectedSongId === item.id;
+                const fav = isSongFavorite(item);
                 return (
-                  <li key={item.id}>
+                  <li key={item.id} className="flex items-center">
+                    {canWrite && (
+                      <button
+                        type="button"
+                        title={t.favoriteToggleLabel}
+                        aria-label={`${t.favoriteToggleLabel}: ${item.title}`}
+                        aria-pressed={fav}
+                        onClick={() => void handleToggleFavorite(item)}
+                        className={`shrink-0 px-2 py-2 text-sm ${
+                          fav
+                            ? 'text-amber-500'
+                            : 'text-slate-300 hover:text-amber-500 dark:text-slate-600'
+                        }`}
+                      >
+                        {fav ? '★' : '☆'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openSong(item)}
@@ -639,27 +721,52 @@ export function SongLibraryPanel({
                 <input
                   id="song-import-file"
                   type="file"
-                  accept=".xml,.cho,.chordpro,.txt,.json"
-                  onChange={handleImportFile}
+                  multiple
+                  accept=".xml,.cho,.chordpro,.pro,.usr,.txt,.json"
+                  onChange={(e) => void handleImportFile(e)}
                   className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-transparent file:px-3 file:py-1.5 file:text-xs file:font-medium dark:text-slate-300 dark:file:border-slate-700"
                 />
+                {importBatchFiles.length > 0 && (
+                  <p className="flex flex-wrap items-center gap-2 text-xs text-sky-700 dark:text-sky-300">
+                    <span>
+                      {importBatchFiles.length} {t.songImportBatchSelected}{' '}
+                      {importBatchFiles
+                        .slice(0, 5)
+                        .map((f) => f.filename)
+                        .join(', ')}
+                      {importBatchFiles.length > 5 ? '…' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportBatchFiles([]);
+                        setImportContent('');
+                      }}
+                      className="underline hover:no-underline"
+                    >
+                      {t.songImportBatchClear}
+                    </button>
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="song-import-content" className="block text-sm font-medium">
-                {t.songImportContentLabel}
-              </label>
-              <textarea
-                id="song-import-content"
-                required
-                rows={10}
-                placeholder={t.songImportContentPlaceholder}
-                value={importContent}
-                onChange={(e) => setImportContent(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-transparent p-3 font-mono text-xs dark:border-slate-700"
-              />
-            </div>
+            {importBatchFiles.length <= 1 && (
+              <div className="space-y-1">
+                <label htmlFor="song-import-content" className="block text-sm font-medium">
+                  {t.songImportContentLabel}
+                </label>
+                <textarea
+                  id="song-import-content"
+                  required={importBatchFiles.length === 0}
+                  rows={10}
+                  placeholder={t.songImportContentPlaceholder}
+                  value={importContent}
+                  onChange={(e) => setImportContent(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-transparent p-3 font-mono text-xs dark:border-slate-700"
+                />
+              </div>
+            )}
 
             <button
               type="submit"

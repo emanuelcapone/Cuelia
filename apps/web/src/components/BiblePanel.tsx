@@ -24,6 +24,7 @@ import {
 } from '../lib/bible-api';
 import { listSchedules, updateSchedule } from '../lib/schedules-api';
 import { getFavoriteBibleId, setFavoriteBibleId } from '../lib/favorites';
+import { FileDropZone } from './FileDropZone';
 
 interface BiblePanelProps {
   t: Messages;
@@ -315,10 +316,8 @@ export function BiblePanel({
     }
   }
 
-  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const fileList = event.target.files;
-    if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList);
+  async function loadImportFiles(files: File[]) {
+    if (files.length === 0) return;
     const loaded = await Promise.all(
       files.map(async (file) => ({
         filename: file.name,
@@ -344,6 +343,12 @@ export function BiblePanel({
         );
       }
     }
+  }
+
+  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const fileList = event.target.files;
+    if (!fileList || fileList.length === 0) return;
+    await loadImportFiles(Array.from(fileList));
   }
 
   async function handleImportSubmit(event: FormEvent<HTMLFormElement>) {
@@ -677,15 +682,21 @@ export function BiblePanel({
               <label htmlFor="bible-import-file" className="block text-xs font-medium">
                 {t.bibleImportFileLabel}
               </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  id="bible-import-file"
-                  type="file"
-                  multiple
-                  accept=".json,.xml,.osis,.zefania"
-                  onChange={(e) => void handleImportFile(e)}
-                  className="text-xs"
-                />
+              <FileDropZone
+                hint={t.dropFilesHint}
+                disabled={importing}
+                onFiles={(files) => void loadImportFiles(files)}
+                className="p-2.5"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="bible-import-file"
+                    type="file"
+                    multiple
+                    accept=".json,.xml,.osis,.zefania"
+                    onChange={(e) => void handleImportFile(e)}
+                    className="text-xs"
+                  />
                 {importBatchFiles.length > 1 ? (
                   <span className="inline-flex items-center gap-2 rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-800 dark:text-sky-300">
                     {importBatchFiles.length} {t.bibleImportMultipleLoaded}{' '}
@@ -719,7 +730,8 @@ export function BiblePanel({
                     </button>
                   </span>
                 ) : null}
-              </div>
+                </div>
+              </FileDropZone>
             </div>
             {!importFileMeta && (
               <div className="space-y-1">

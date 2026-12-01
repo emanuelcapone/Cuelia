@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent,
   type FormEvent,
 } from 'react';
 import type { Socket } from 'socket.io-client';
@@ -48,6 +49,7 @@ import {
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
 import { LaunchQrModal } from './LaunchQrModal';
+import { FileDropZone } from './FileDropZone';
 import { apiFetch } from '../lib/auth-api';
 import { fetchBiblePassage, listBibleBooks, listBibleTranslations } from '../lib/bible-api';
 import { listMediaAssets, uploadMediaAsset } from '../lib/media-api';
@@ -173,7 +175,10 @@ export function LiveControlPanel({
   const [bibleDropdownOpen, setBibleDropdownOpen] = useState<boolean>(false);
   const [selectedBibleBook, setSelectedBibleBook] = useState<BibleBookSummary | null>(null);
   const [bibleLoading, setBibleLoading] = useState<boolean>(false);
-  const [libraryTab, setLibraryTab] = useState<'songs' | 'bible' | 'media'>('songs');
+  const [lastBibleItem, setLastBibleItem] = useState<ScheduleItem | null>(null);
+  const [libraryTab, setLibraryTab] = useState<'songs' | 'bible' | 'media' | 'countdown'>('songs');
+  const [scheduleDragActive, setScheduleDragActive] = useState<boolean>(false);
+  const [scheduleDropIndex, setScheduleDropIndex] = useState<number | null>(null);
   const [mediaQuery, setMediaQuery] = useState('');
   const [mediaDropdownOpen, setMediaDropdownOpen] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
@@ -776,7 +781,31 @@ export function LiveControlPanel({
     }
   }
 
-  async function appendItemToSelectedSchedule(item: ScheduleItem) {
+  const LIBRARY_DRAG_MIME = 'application/x-cuelia-library-item';
+  const SCHEDULE_REORDER_MIME = 'application/x-cuelia-schedule-index';
+
+  function buildCurrentCountdownItem(): ScheduleItem {
+    return countdownToScheduleItem({
+      durationSeconds: Math.max(10, Math.round(countdownMinutes * 60)),
+      label: countdownLabel.trim(),
+      showOnMain: countdownShowOnMain,
+      showOnStage: countdownShowOnStage,
+      position: countdownPosition,
+      size: countdownSize,
+      format: countdownFormat,
+      style: countdownStyle,
+    });
+  }
+
+  function handleSetLogoImage(logoImageUrl: string | null) {
+    if (!canControlLive) return;
+    sendCommand({
+      action: 'set_logo_image',
+      logoImageUrl,
+    });
+  }
+
+  async function appendItemToSelectedSchedule(item: ScheduleItem, insertAtIndex?: number) {
     if (!canControlLive) return;
     setErrorText(null);
     const itemWithFreshId: ScheduleItem = {
@@ -795,13 +824,23 @@ export function LiveControlPanel({
         setSchedules((prev) => [created, ...prev]);
         setSelectedScheduleId(created.id);
       } else {
+        const nextItems = [...selectedSchedule.items];
+        if (
+          typeof insertAtIndex === 'number' &&
+          insertAtIndex >= 0 &&
+          insertAtIndex <= nextItems.length
+        ) {
+          nextItems.splice(insertAtIndex, 0, itemWithFreshId);
+        } else {
+          nextItems.push(itemWithFreshId);
+        }
         const updated = await updateSchedule(
           selectedSchedule.id,
           {
             title: selectedSchedule.title,
             serviceDate: selectedSchedule.serviceDate,
             notes: selectedSchedule.notes,
-            items: [...selectedSchedule.items, itemWithFreshId],
+            items: nextItems,
           },
           selectedSchedule.version,
         );
@@ -813,6 +852,84 @@ export function LiveControlPanel({
       window.setTimeout(() => setQuickAddFeedback(null), 2000);
     } catch {
       setErrorText(t.genericError);
+    }
+  }
+
+  async function handleMoveScheduleItem(fromIndex: number, toIndex: number) {
+    if (!selectedSchedule || !canControlLive) return;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= selectedSchedule.items.length ||
+      toIndex >= selectedSchedule.items.length
+    ) {
+      return;
+    }
+    setErrorText(null);
+    const nextItems = [...selectedSchedule.items];
+    const [moved] = nextItems.splice(fromIndex, 1);
+    if (!moved) return;
+    nextItems.splice(toIndex, 0, moved);
+    try {
+      const updated = await updateSchedule(
+        selectedSchedule.id,
+        {
+          title: selectedSchedule.title,
+          serviceDate: selectedSchedule.serviceDate,
+          notes: selectedSchedule.notes,
+          items: nextItems,
+        },
+        selectedSchedule.version,
+      );
+      setSchedules((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    } catch {
+      setErrorText(t.genericError);
+    }
+  }
+
+  function handleScheduleDragOver(event: DragEvent<HTMLElement>, index?: number) {
+    if (!canControlLive) return;
+    const types = Array.from(event.dataTransfer.types);
+    if (!types.includes(LIBRARY_DRAG_MIME) && !types.includes(SCHEDULE_REORDER_MIME)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = types.includes(SCHEDULE_REORDER_MIME) ? 'move' : 'copy';
+    if (!scheduleDragActive) setScheduleDragActive(true);
+    if (typeof index === 'number' && scheduleDropIndex !== index) {
+      setScheduleDropIndex(index);
+    }
+  }
+
+  function handleScheduleDrop(event: DragEvent<HTMLElement>, targetIndex?: number) {
+    setScheduleDragActive(false);
+    setScheduleDropIndex(null);
+    if (!canControlLive) return;
+    const reorderRaw = event.dataTransfer.getData(SCHEDULE_REORDER_MIME);
+    if (reorderRaw) {
+      event.preventDefault();
+      event.stopPropagation();
+      const fromIndex = Number.parseInt(reorderRaw, 10);
+      if (Number.isFinite(fromIndex) && selectedSchedule) {
+        const dest =
+          typeof targetIndex === 'number'
+            ? targetIndex
+            : Math.max(0, selectedSchedule.items.length - 1);
+        void handleMoveScheduleItem(fromIndex, dest);
+      }
+      return;
+    }
+    const itemRaw = event.dataTransfer.getData(LIBRARY_DRAG_MIME);
+    if (itemRaw) {
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        const parsed = JSON.parse(itemRaw) as ScheduleItem;
+        if (parsed && typeof parsed === 'object' && parsed.title) {
+          void appendItemToSelectedSchedule(parsed, targetIndex);
+        }
+      } catch {
+        // Ignore malformed drag payload.
+      }
     }
   }
 
@@ -908,35 +1025,45 @@ export function LiveControlPanel({
     setFavoriteBibleIdState(next);
   }
 
-  async function handleQuickMediaUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file || !canControlLive) return;
+  async function uploadQuickMediaFiles(files: File[]) {
+    if (files.length === 0 || !canControlLive) return;
     setUploadingMedia(true);
     setErrorText(null);
     try {
-      const dataBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result ?? ''));
-        reader.onerror = () => reject(new Error('FILE_READ_ERROR'));
-        reader.readAsDataURL(file);
-      });
-      const created = await uploadMediaAsset({
-        workspaceId,
-        title: file.name.replace(/\.[^.]+$/, '') || file.name,
-        fileName: file.name,
-        dataBase64,
-        fitMode: 'contain',
-        tags: [],
-      });
-      setMediaAssets((prev) => [created, ...prev]);
-      setPreviewItem(mediaAssetToScheduleItem(created));
-      setPreviewSlideIndex(0);
+      let lastCreated: MediaAsset | null = null;
+      for (const file of files) {
+        const dataBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ''));
+          reader.onerror = () => reject(new Error('FILE_READ_ERROR'));
+          reader.readAsDataURL(file);
+        });
+        const created = await uploadMediaAsset({
+          workspaceId,
+          title: file.name.replace(/\.[^.]+$/, '') || file.name,
+          fileName: file.name,
+          dataBase64,
+          fitMode: 'contain',
+          tags: [],
+        });
+        setMediaAssets((prev) => [created, ...prev]);
+        lastCreated = created;
+      }
+      if (lastCreated) {
+        setPreviewItem(mediaAssetToScheduleItem(lastCreated));
+        setPreviewSlideIndex(0);
+      }
     } catch {
       setErrorText(t.mediaUploadError);
     } finally {
       setUploadingMedia(false);
     }
+  }
+
+  async function handleQuickMediaUpload(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    await uploadQuickMediaFiles(files);
   }
 
   async function handleSwitchBibleTranslationForTarget(
@@ -1000,6 +1127,7 @@ export function LiveControlPanel({
       const item = biblePassageToScheduleItem(passage, {
         secondaryPassage,
       });
+      setLastBibleItem(item);
       if (addToSchedule) {
         await appendItemToSelectedSchedule(item);
       } else {
@@ -1101,7 +1229,18 @@ export function LiveControlPanel({
         {/* Column 1: Order of Service (top) + Tabbed Library (bottom) */}
         <aside className="flex flex-col justify-between gap-4 rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
           {/* Top pane: Order of Service / Schedule */}
-          <div className="space-y-2">
+          <div
+            onDragOver={(e) => handleScheduleDragOver(e)}
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              setScheduleDragActive(false);
+              setScheduleDropIndex(null);
+            }}
+            onDrop={(e) => handleScheduleDrop(e)}
+            className={`space-y-2 rounded-md transition-colors ${
+              scheduleDragActive ? 'ring-2 ring-sky-500/60 bg-sky-500/5 p-1 -m-1' : ''
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="live-schedule-select" className="text-xs font-semibold">
                 {t.liveOrderOfServiceHeading}
@@ -1175,8 +1314,31 @@ export function LiveControlPanel({
                       const isPreviewed = previewItem?.id === item.id;
                       const isLive = liveState?.itemId === item.id;
                       const slideCount = generateScheduleItemSlides(item).length;
+                      const isDropTarget = scheduleDropIndex === idx;
                       return (
-                        <li key={item.id} className="flex items-center gap-1">
+                        <li
+                          key={item.id}
+                          draggable={canControlLive}
+                          onDragStart={(e) => {
+                            if (!canControlLive) return;
+                            e.dataTransfer.setData(SCHEDULE_REORDER_MIME, String(idx));
+                            e.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragOver={(e) => handleScheduleDragOver(e, idx)}
+                          onDrop={(e) => handleScheduleDrop(e, idx)}
+                          className={`flex items-center gap-0.5 rounded ${
+                            isDropTarget ? 'border-t-2 border-sky-500' : ''
+                          }`}
+                        >
+                          {canControlLive && (
+                            <span
+                              aria-hidden="true"
+                              title="⋮⋮"
+                              className="cursor-grab px-0.5 text-[11px] text-slate-400 select-none active:cursor-grabbing"
+                            >
+                              ⋮⋮
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1193,12 +1355,12 @@ export function LiveControlPanel({
                                 slideIndex: 0,
                               });
                             }}
-                            className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors ${isPreviewed
+                            className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-1.5 text-left transition-colors ${isPreviewed
                               ? 'bg-sky-100 text-sky-950 dark:bg-sky-900/50 dark:text-sky-100'
                               : 'hover:bg-slate-200/70 dark:hover:bg-slate-800/70'
                               }`}
                           >
-                            <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
                               <span
                                 aria-hidden="true"
                                 className="shrink-0 text-xs text-slate-500 dark:text-slate-400"
@@ -1225,15 +1387,37 @@ export function LiveControlPanel({
                             )}
                           </button>
                           {canControlLive && (
-                            <button
-                              type="button"
-                              title={t.liveRemoveScheduleItemButton}
-                              aria-label={`${t.liveRemoveScheduleItemButton}: ${item.title}`}
-                              onClick={() => void handleRemoveItemFromSchedule(item.id)}
-                              className="shrink-0 rounded px-1.5 py-1 text-xs text-slate-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
-                            >
-                              ×
-                            </button>
+                            <div className="flex shrink-0 items-center">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                title={t.liveMoveUpItem}
+                                aria-label={`${t.liveMoveUpItem}: ${item.title}`}
+                                onClick={() => void handleMoveScheduleItem(idx, idx - 1)}
+                                className="rounded px-1 py-1 text-[11px] text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === selectedSchedule.items.length - 1}
+                                title={t.liveMoveDownItem}
+                                aria-label={`${t.liveMoveDownItem}: ${item.title}`}
+                                onClick={() => void handleMoveScheduleItem(idx, idx + 1)}
+                                className="rounded px-1 py-1 text-[11px] text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                              >
+                                ↓
+                              </button>
+                              <button
+                                type="button"
+                                title={t.liveRemoveScheduleItemButton}
+                                aria-label={`${t.liveRemoveScheduleItemButton}: ${item.title}`}
+                                onClick={() => void handleRemoveItemFromSchedule(item.id)}
+                                className="rounded px-1 py-1 text-xs text-slate-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                              >
+                                ×
+                              </button>
+                            </div>
                           )}
                         </li>
                       );
@@ -1246,12 +1430,13 @@ export function LiveControlPanel({
 
           {/* Bottom pane: Quelea-style Tabbed Library (Songs | Bibles | Images) */}
           <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-            <div className="flex border-b border-slate-200 text-xs dark:border-slate-800">
+            <div className="flex flex-wrap border-b border-slate-200 text-xs dark:border-slate-800">
               {(
                 [
                   ['songs', t.liveLibraryTabSongs],
                   ['bible', t.liveLibraryTabBible],
                   ['media', t.liveLibraryTabImages],
+                  ['countdown', t.liveLibraryTabCountdown],
                 ] as const
               ).map(([tabId, label]) => {
                 const active = libraryTab === tabId;
@@ -1344,7 +1529,19 @@ export function LiveControlPanel({
                   {filteredSongs.map((song) => {
                     const fav = isSongFavorite(song);
                     return (
-                      <li key={song.id} className="flex items-center gap-1">
+                      <li
+                        key={song.id}
+                        draggable={canControlLive}
+                        onDragStart={(e) => {
+                          if (!canControlLive) return;
+                          e.dataTransfer.setData(
+                            LIBRARY_DRAG_MIME,
+                            JSON.stringify(songToQuickScheduleItem(song)),
+                          );
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
+                        className="flex items-center gap-1"
+                      >
                         <button
                           type="button"
                           title={t.favoriteToggleLabel}
@@ -1558,6 +1755,51 @@ export function LiveControlPanel({
                     </button>
                   )}
                 </div>
+                {lastBibleItem && (
+                  <div
+                    draggable={canControlLive}
+                    onDragStart={(e) => {
+                      if (!canControlLive) return;
+                      e.dataTransfer.setData(LIBRARY_DRAG_MIME, JSON.stringify(lastBibleItem));
+                      e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    className="flex items-center justify-between gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">📖 {lastBibleItem.title}</p>
+                      <p className="truncate text-[10px] text-slate-600 dark:text-slate-300">
+                        {t.liveQuickBibleDragHint}
+                      </p>
+                    </div>
+                    {canControlLive && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewItem(lastBibleItem);
+                            setPreviewSlideIndex(0);
+                          }}
+                          className="rounded border border-slate-300 bg-white/80 px-1.5 py-0.5 text-[11px] font-medium hover:bg-white dark:border-slate-700 dark:bg-slate-900"
+                        >
+                          {t.livePreviewTitle}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'go_live',
+                              item: lastBibleItem,
+                              slideIndex: 0,
+                            })
+                          }
+                          className="rounded bg-emerald-600 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-500"
+                        >
+                          {t.liveCountdownLaunchLive}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </form>
             )}
 
@@ -1609,19 +1851,27 @@ export function LiveControlPanel({
                         </ul>
                       )}
                   </div>
-                  {canControlLive && (
-                    <label className="shrink-0 cursor-pointer rounded-md border border-slate-300 px-2 py-1.5 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+                </div>
+                {canControlLive && (
+                  <FileDropZone
+                    hint={t.dropFilesHint}
+                    disabled={uploadingMedia}
+                    onFiles={(files) => void uploadQuickMediaFiles(files)}
+                    className="p-2"
+                  >
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800">
                       <span>{uploadingMedia ? t.liveUploadingMedia : t.liveUploadMediaButton}</span>
                       <input
                         type="file"
+                        multiple
                         disabled={uploadingMedia}
                         accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,application/pdf,.ppt,.pptx,.pps,.ppsx,.odp"
                         onChange={(e) => void handleQuickMediaUpload(e)}
                         className="sr-only"
                       />
                     </label>
-                  )}
-                </div>
+                  </FileDropZone>
+                )}
                 {quickAddFeedback && (
                   <p role="status" className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                     {quickAddFeedback}
@@ -1633,52 +1883,234 @@ export function LiveControlPanel({
                   </p>
                 ) : (
                   <ul className="max-h-[240px] space-y-0.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50/70 p-1 dark:border-slate-800 dark:bg-slate-950/50">
-                    {filteredMediaAssets.map((asset) => (
-                      <li key={asset.id} className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPreviewItem(mediaAssetToScheduleItem(asset));
-                            setPreviewSlideIndex(0);
-                          }}
-                          onDoubleClick={() => {
+                    {filteredMediaAssets.map((asset) => {
+                      const isImageAsset =
+                        !isVideoMimeType(asset.mimeType) && !isPresentationMimeType(asset.mimeType);
+                      const isActiveLogo = isImageAsset && liveState?.logoImageUrl === asset.url;
+                      return (
+                        <li
+                          key={asset.id}
+                          draggable={canControlLive}
+                          onDragStart={(e) => {
                             if (!canControlLive) return;
-                            sendCommand({
-                              action: 'go_live',
-                              item: mediaAssetToScheduleItem(asset),
-                              slideIndex: 0,
-                            });
+                            e.dataTransfer.setData(
+                              LIBRARY_DRAG_MIME,
+                              JSON.stringify(mediaAssetToScheduleItem(asset)),
+                            );
+                            e.dataTransfer.effectAllowed = 'copy';
                           }}
-                          className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                          className="flex items-center gap-1"
                         >
-                          <span className="truncate font-medium">
-                            <span aria-hidden="true" className="mr-1.5">
-                              {isVideoMimeType(asset.mimeType)
-                                ? '🎬'
-                                : isPresentationMimeType(asset.mimeType)
-                                  ? '📄'
-                                  : '🖼'}
-                            </span>
-                            {asset.title}
-                          </span>
-                        </button>
-                        {canControlLive && (
                           <button
                             type="button"
-                            title={t.liveQuickAddToSchedule}
-                            aria-label={`${t.liveQuickAddToSchedule}: ${asset.title}`}
-                            onClick={() =>
-                              void appendItemToSelectedSchedule(mediaAssetToScheduleItem(asset))
-                            }
-                            className="shrink-0 rounded border border-slate-300 px-1.5 py-0.5 text-[11px] font-semibold hover:bg-slate-200 dark:border-slate-700 dark:hover:bg-slate-800"
+                            onClick={() => {
+                              setPreviewItem(mediaAssetToScheduleItem(asset));
+                              setPreviewSlideIndex(0);
+                            }}
+                            onDoubleClick={() => {
+                              if (!canControlLive) return;
+                              sendCommand({
+                                action: 'go_live',
+                                item: mediaAssetToScheduleItem(asset),
+                                slideIndex: 0,
+                              });
+                            }}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-slate-200/70 dark:hover:bg-slate-800"
                           >
-                            +
+                            <span className="truncate font-medium">
+                              <span aria-hidden="true" className="mr-1.5">
+                                {isVideoMimeType(asset.mimeType)
+                                  ? '🎬'
+                                  : isPresentationMimeType(asset.mimeType)
+                                    ? '📄'
+                                    : '🖼'}
+                              </span>
+                              {asset.title}
+                            </span>
                           </button>
-                        )}
-                      </li>
-                    ))}
+                          {canControlLive && isImageAsset && (
+                            <button
+                              type="button"
+                              title={isActiveLogo ? t.mediaClearLogoButton : t.mediaSetAsLogoButton}
+                              aria-label={`${isActiveLogo ? t.mediaClearLogoButton : t.mediaSetAsLogoButton}: ${asset.title}`}
+                              onClick={() => handleSetLogoImage(isActiveLogo ? null : asset.url)}
+                              className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isActiveLogo
+                                  ? 'border-sky-500 bg-sky-500/20 text-sky-700 dark:text-sky-300'
+                                  : 'border-slate-300 text-slate-600 hover:bg-slate-200 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {isActiveLogo ? 'Logo ★' : 'Logo'}
+                            </button>
+                          )}
+                          {canControlLive && (
+                            <button
+                              type="button"
+                              title={t.liveQuickAddToSchedule}
+                              aria-label={`${t.liveQuickAddToSchedule}: ${asset.title}`}
+                              onClick={() =>
+                                void appendItemToSelectedSchedule(mediaAssetToScheduleItem(asset))
+                              }
+                              className="shrink-0 rounded border border-slate-300 px-1.5 py-0.5 text-[11px] font-semibold hover:bg-slate-200 dark:border-slate-700 dark:hover:bg-slate-800"
+                            >
+                              +
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
+              </div>
+            )}
+
+            {libraryTab === 'countdown' && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  {[1, 3, 5, 10, 15].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setCountdownMinutes(mins)}
+                      className={`rounded border px-2 py-1 font-medium tabular-nums ${
+                        countdownMinutes === mins
+                          ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {mins}m
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    aria-label={t.liveCountdownDurationLabel}
+                    value={countdownMinutes}
+                    onChange={(e) =>
+                      setCountdownMinutes(Math.min(180, Math.max(1, Number(e.target.value) || 1)))
+                    }
+                    className="ml-auto w-14 rounded border border-slate-300 bg-transparent px-1.5 py-1 text-xs tabular-nums dark:border-slate-700"
+                  />
+                </div>
+                <input
+                  type="text"
+                  maxLength={80}
+                  aria-label={t.liveCountdownLabelPlaceholder}
+                  placeholder={t.liveCountdownLabelPlaceholder}
+                  value={countdownLabel}
+                  onChange={(e) => setCountdownLabel(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                />
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <select
+                    aria-label={t.liveCountdownPositionLabel}
+                    value={countdownPosition}
+                    onChange={(e) => setCountdownPosition(e.target.value as CountdownPosition)}
+                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
+                  >
+                    {COUNTDOWN_POSITIONS.map((pos) => (
+                      <option key={pos} value={pos}>
+                        {t.liveCountdownPositions[pos]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={t.liveCountdownSizeLabel}
+                    value={countdownSize}
+                    onChange={(e) => setCountdownSize(e.target.value as CountdownSize)}
+                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
+                  >
+                    {COUNTDOWN_SIZES.map((sz) => (
+                      <option key={sz} value={sz}>
+                        {t.liveCountdownSizes[sz]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={t.liveCountdownFormatLabel}
+                    value={countdownFormat}
+                    onChange={(e) => setCountdownFormat(e.target.value as CountdownFormat)}
+                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
+                  >
+                    {COUNTDOWN_FORMATS.map((fmt) => (
+                      <option key={fmt} value={fmt}>
+                        {t.liveCountdownFormats[fmt]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={t.liveCountdownStyleLabel}
+                    value={countdownStyle}
+                    onChange={(e) => setCountdownStyle(e.target.value as CountdownStyle)}
+                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
+                  >
+                    {COUNTDOWN_STYLES.map((st) => (
+                      <option key={st} value={st}>
+                        {t.liveCountdownStyles[st]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div
+                  draggable={canControlLive}
+                  onDragStart={(e) => {
+                    if (!canControlLive) return;
+                    e.dataTransfer.setData(
+                      LIBRARY_DRAG_MIME,
+                      JSON.stringify(buildCurrentCountdownItem()),
+                    );
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-dashed border-sky-500/50 bg-sky-500/5 px-2.5 py-2 text-xs cursor-grab active:cursor-grabbing"
+                >
+                  <span className="font-medium tabular-nums">
+                    ⏱{' '}
+                    {formatCountdownSeconds(countdownMinutes * 60, countdownFormat)}
+                    {countdownLabel.trim() ? ` · ${countdownLabel.trim()}` : ''}
+                  </span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {t.liveCountdownDragHint}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewItem(buildCurrentCountdownItem());
+                      setPreviewSlideIndex(0);
+                    }}
+                    className="rounded border border-slate-300 px-2 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    {t.livePreviewTitle}
+                  </button>
+                  {canControlLive && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendCommand({
+                            action: 'go_live',
+                            item: buildCurrentCountdownItem(),
+                            slideIndex: 0,
+                          })
+                        }
+                        className="rounded bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
+                      >
+                        {t.liveCountdownLaunchLive}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void appendItemToSelectedSchedule(buildCurrentCountdownItem())
+                        }
+                        className="rounded border border-slate-300 px-2 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        +
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1896,7 +2328,7 @@ export function LiveControlPanel({
                   )}
                 </div>
               </>
-            ) : (
+            ) : previewItem?.kind === 'countdown' ? null : (
               <>
                 <div className="relative z-10 flex min-h-[1rem] items-center justify-between text-[11px] text-slate-400">
                   <span>{currentPreviewSlide?.sectionLabel ?? ''}</span>
@@ -2003,6 +2435,15 @@ export function LiveControlPanel({
                     );
                   })}
                 </div>
+                {canControlLive && liveState?.logoImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => handleSetLogoImage(null)}
+                    className="rounded border border-amber-400/60 px-2 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                  >
+                    {t.liveClearLogoButton}
+                  </button>
+                )}
                 {canControlLive && liveState?.itemId && (
                   <button
                     type="button"
@@ -2222,7 +2663,7 @@ export function LiveControlPanel({
                         )}
                       </div>
                     </>
-                  ) : (
+                  ) : liveState?.itemKind === 'countdown' && liveCountdown.active ? null : (
                     <>
                       <div className="flex min-h-[1rem] items-center justify-between text-[11px] opacity-75">
                         <span>{currentLiveSlide?.sectionLabel ?? ''}</span>

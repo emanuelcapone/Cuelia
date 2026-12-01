@@ -389,4 +389,20 @@ it('projects countdown schedule items on go_live and imports full-format Bibles 
     format: 'hh_mm_ss',
     style: 'pill',
   });
+
+  // Countdown without label should have empty label/subtitle and no "Countdown" prefix
+  const untitledCd = countdownToScheduleItem({ durationSeconds: 120, label: '' });
+  expect(untitledCd.title).toBe('02:00');
+  expect(untitledCd.subtitle).toBe('');
+  expect(untitledCd.countdownConfig?.label).toBe('');
+
+  // clear_live preserves logoImageUrl
+  const restoreLogoRes = await command({
+    action: 'set_logo_image',
+    logoImageUrl: '/api/v1/media/asset_1/file?workspaceId=ws_1',
+  });
+  expect(restoreLogoRes.statusCode).toBe(200);
+  const clearedRes = await command({ action: 'clear_live' });
+  expect(clearedRes.statusCode).toBe(200);
+  expect(clearedRes.json().state.logoImageUrl).toBe('/api/v1/media/asset_1/file?workspaceId=ws_1');
 });

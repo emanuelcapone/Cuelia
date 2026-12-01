@@ -595,7 +595,7 @@ export function OutputRenderer({
         <section
           className={`relative z-10 flex flex-1 flex-col justify-center py-6 ${TEXT_ALIGN_CLASSES[stageStyle.textAlign]}`}
         >
-          {stageStyle.showSectionLabel && currentSlide?.sectionLabel && (
+          {stageStyle.showSectionLabel && currentSlide?.sectionLabel && state?.itemKind !== 'countdown' && (
             <p
               className="mb-3 text-sm font-semibold tracking-wide"
               style={{ color: stageStyle.accentColor }}
@@ -603,7 +603,21 @@ export function OutputRenderer({
               {currentSlide.sectionLabel}
             </p>
           )}
-          {currentSlide?.imageUrl ? (
+          {state?.itemKind === 'countdown' && stageCountdown.active ? (
+            <div className="flex flex-col items-center justify-center gap-2">
+              {stageCountdown.label && (
+                <p className="text-lg font-semibold uppercase tracking-widest opacity-80">
+                  {stageCountdown.label}
+                </p>
+              )}
+              <p
+                style={{ color: stageCountdown.expired ? '#f87171' : stageStyle.accentColor }}
+                className="font-mono text-6xl font-bold tabular-nums sm:text-7xl"
+              >
+                {stageCountdown.formatted}
+              </p>
+            </div>
+          ) : currentSlide?.imageUrl ? (
             <div className="flex max-h-[48vh] w-full items-center justify-center">
               <img
                 src={currentSlide.imageUrl}
@@ -701,6 +715,7 @@ export function OutputRenderer({
   if (profile === 'obs') {
     const showLowerThird =
       outputMode === 'normal' &&
+      state?.itemKind !== 'countdown' &&
       Boolean(currentSlide) &&
       !currentSlide?.imageUrl &&
       !currentSlide?.videoUrl &&
@@ -904,7 +919,7 @@ export function OutputRenderer({
               className={`h-full w-full ${IMAGE_FIT_CLASSES[currentSlide.imageFit ?? 'contain']}`}
             />
           </div>
-        ) : (
+        ) : state?.itemKind === 'countdown' && state?.countdown?.active ? null : (
           <>
             <div
               className="min-h-[1.5rem] text-sm font-medium"

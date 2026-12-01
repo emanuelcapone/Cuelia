@@ -19,6 +19,7 @@ import {
   updateSong,
 } from '../lib/songs-api';
 import { buildUpdatedFavoriteTags, isSongFavorite } from '../lib/favorites';
+import { FileDropZone } from './FileDropZone';
 
 interface SongLibraryPanelProps {
   t: Messages;
@@ -399,10 +400,8 @@ export function SongLibraryPanel({
     URL.revokeObjectURL(url);
   }
 
-  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const fileList = event.target.files;
-    if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList);
+  async function loadImportFiles(files: File[]) {
+    if (files.length === 0) return;
     const loaded = await Promise.all(
       files.map(async (file) => ({
         filename: file.name,
@@ -415,6 +414,12 @@ export function SongLibraryPanel({
     } else {
       setImportContent('');
     }
+  }
+
+  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const fileList = event.target.files;
+    if (!fileList || fileList.length === 0) return;
+    await loadImportFiles(Array.from(fileList));
   }
 
   async function handleImportSubmit(event: FormEvent<HTMLFormElement>) {
@@ -718,14 +723,21 @@ export function SongLibraryPanel({
                 <label htmlFor="song-import-file" className="block text-sm font-medium">
                   {t.songImportFileLabel}
                 </label>
-                <input
-                  id="song-import-file"
-                  type="file"
-                  multiple
-                  accept=".xml,.cho,.chordpro,.pro,.usr,.txt,.json"
-                  onChange={(e) => void handleImportFile(e)}
-                  className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-transparent file:px-3 file:py-1.5 file:text-xs file:font-medium dark:text-slate-300 dark:file:border-slate-700"
-                />
+                <FileDropZone
+                  hint={t.dropFilesHint}
+                  disabled={importing}
+                  onFiles={(files) => void loadImportFiles(files)}
+                  className="p-2.5"
+                >
+                  <input
+                    id="song-import-file"
+                    type="file"
+                    multiple
+                    accept=".xml,.cho,.chordpro,.pro,.usr,.txt,.json"
+                    onChange={(e) => void handleImportFile(e)}
+                    className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-transparent file:px-3 file:py-1.5 file:text-xs file:font-medium dark:text-slate-300 dark:file:border-slate-700"
+                  />
+                </FileDropZone>
                 {importBatchFiles.length > 0 && (
                   <p className="flex flex-wrap items-center gap-2 text-xs text-sky-700 dark:text-sky-300">
                     <span>

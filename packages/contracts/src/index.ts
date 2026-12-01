@@ -996,12 +996,12 @@ export function generateScheduleItemSlides(item: ScheduleItem): Slide[] {
     const mins = Math.floor(duration / 60);
     const secs = duration % 60;
     const formattedClock = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    const label = item.countdownConfig?.label?.trim() || item.title;
+    const label = item.countdownConfig?.label?.trim() || '';
     return [
       {
         id: `countdown_${item.id}`,
-        text: `${label}\n${formattedClock}`,
-        sectionLabel: 'Timer / Countdown',
+        text: label ? `${label}\n${formattedClock}` : formattedClock,
+        sectionLabel: label,
         slideNumber: 1,
         totalSlides: 1,
       },
@@ -1033,12 +1033,12 @@ export function countdownToScheduleItem(input: {
   return {
     id: `sched_countdown_${Date.now()}`,
     kind: 'countdown',
-    title: label || `Countdown ${formattedClock}`,
-    subtitle: formattedClock,
+    title: label || formattedClock,
+    subtitle: label ? formattedClock : '',
     notes: '',
     songId: null,
     songSnapshot: null,
-    customBody: label ? `${label}\n${formattedClock}` : formattedClock,
+    customBody: formattedClock,
     layout: { ...DEFAULT_SLIDE_LAYOUT },
     countdownConfig: {
       durationSeconds,

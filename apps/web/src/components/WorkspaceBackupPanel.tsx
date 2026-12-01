@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import type { Messages } from '../i18n';
 import { exportWorkspaceBackup, restoreWorkspaceBackup } from '../lib/backup-api';
+import { FileDropZone } from './FileDropZone';
 
 interface WorkspaceBackupPanelProps {
   t: Messages;
@@ -54,10 +55,9 @@ export function WorkspaceBackupPanel({
     }
   }
 
-  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+  async function loadSelectedFile(file?: File) {
     setFeedback(null);
     setErrorText(null);
-    const file = event.target.files?.[0];
     if (!file) {
       setSelectedFileText('');
       setSelectedFileName('');
@@ -72,6 +72,10 @@ export function WorkspaceBackupPanel({
       setSelectedFileName('');
       setErrorText(t.backupInvalidError);
     }
+  }
+
+  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    await loadSelectedFile(event.target.files?.[0]);
   }
 
   async function handleRestore(event: FormEvent<HTMLFormElement>) {
@@ -147,13 +151,20 @@ export function WorkspaceBackupPanel({
           <label htmlFor="workspace-backup-file" className="block text-xs font-medium">
             {t.backupImportLabel}
           </label>
-          <input
-            id="workspace-backup-file"
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => void handleFileChange(e)}
-            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-transparent file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-slate-100 dark:text-slate-300 dark:file:border-slate-700 dark:hover:file:bg-slate-800"
-          />
+          <FileDropZone
+            hint={t.dropFilesHint}
+            disabled={restoring}
+            onFiles={(files) => void loadSelectedFile(files[0])}
+            className="p-2"
+          >
+            <input
+              id="workspace-backup-file"
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => void handleFileChange(e)}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-transparent file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-slate-100 dark:text-slate-300 dark:file:border-slate-700 dark:hover:file:bg-slate-800"
+            />
+          </FileDropZone>
           {selectedFileName && (
             <p className="text-xs text-slate-500 dark:text-slate-400">{selectedFileName}</p>
           )}

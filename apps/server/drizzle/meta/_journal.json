@@ -43,6 +43,13 @@
       "when": 1795640532779,
       "tag": "0005_live_state_persistence",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796140037671,
+      "tag": "0006_song_style_and_video",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  DEFAULT_SLIDE_LAYOUT,
   SONG_SECTION_TYPES,
+  isVideoMimeType,
   translateWorshipText,
+  type MediaAsset,
+  type PresentationTheme,
+  type SlideFontSize,
+  type SlideLayoutConfig,
+  type SlideTextAlign,
   type Song,
   type SongImportFormat,
   type SongSection,
@@ -9,6 +16,8 @@ import {
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
 import { ApiError } from '../lib/auth-api';
+import { listMediaAssets, uploadMediaAsset } from '../lib/media-api';
+import { listThemes } from '../lib/themes-api';
 import {
   createSong,
   duplicateSong,
@@ -42,6 +51,10 @@ interface SongDraft {
   notes: string;
   sections: SongSection[];
   defaultOrder: string[];
+  themeId: string | null;
+  backgroundVideoId: string | null;
+  backgroundVideoUrl: string | null;
+  layout: SlideLayoutConfig;
 }
 
 function makeSectionId(): string {
@@ -71,6 +84,10 @@ function createEmptyDraft(t: Messages): SongDraft {
       },
     ],
     defaultOrder: [firstId],
+    themeId: null,
+    backgroundVideoId: null,
+    backgroundVideoUrl: null,
+    layout: { ...DEFAULT_SLIDE_LAYOUT },
   };
 }
 
@@ -89,6 +106,10 @@ function songToDraft(song: Song): SongDraft {
     notes: song.notes,
     sections: song.sections.map((s) => ({ ...s })),
     defaultOrder: [...song.defaultOrder],
+    themeId: song.themeId ?? null,
+    backgroundVideoId: song.backgroundVideoId ?? null,
+    backgroundVideoUrl: song.backgroundVideoUrl ?? null,
+    layout: song.layout ? { ...DEFAULT_SLIDE_LAYOUT, ...song.layout } : { ...DEFAULT_SLIDE_LAYOUT },
   };
 }
 
@@ -99,6 +120,9 @@ export function SongLibraryPanel({
   canWrite,
 }: SongLibraryPanelProps) {
   const [songs, setSongs] = useState<Song[]>([]);
+  const [themes, setThemes] = useState<PresentationTheme[]>([]);
+  const [videoAssets, setVideoAssets] = useState<MediaAsset[]>([]);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -124,14 +148,20 @@ export function SongLibraryPanel({
   const loadLibrary = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await listSongs({
-        workspaceId,
-        query,
-        tag: selectedTag,
-        includeArchived,
-      });
+      const [result, themeList, mediaList] = await Promise.all([
+        listSongs({
+          workspaceId,
+          query,
+          tag: selectedTag,
+          includeArchived,
+        }),
+        listThemes(workspaceId).catch(() => [] as PresentationTheme[]),
+        listMediaAssets(workspaceId).catch(() => [] as MediaAsset[]),
+      ]);
       setSongs(result.songs);
       setAvailableTags(result.tags);
+      setThemes(themeList);
+      setVideoAssets(mediaList.filter((m) => isVideoMimeType(m.mimeType)));
     } catch {
       setFeedback({ kind: 'error', text: t.genericError });
     } finally {
@@ -273,6 +303,37 @@ export function SongLibraryPanel({
     }));
   }
 
+  async function handleUploadSongBackgroundVideo(file?: File) {
+    if (!file || !canWrite) return;
+    setUploadingVideo(true);
+    try {
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('FILE_READ_ERROR'));
+        reader.readAsDataURL(file);
+      });
+      const created = await uploadMediaAsset({
+        workspaceId,
+        title: file.name.replace(/\.[^.]+$/, '') || file.name,
+        fileName: file.name,
+        dataBase64,
+        fitMode: 'cover',
+        tags: [],
+      });
+      setVideoAssets((prev) => [created, ...prev]);
+      updateDraft((p) => ({
+        ...p,
+        backgroundVideoId: created.id,
+        backgroundVideoUrl: created.url,
+      }));
+    } catch {
+      setFeedback({ kind: 'error', text: t.mediaUploadError });
+    } finally {
+      setUploadingVideo(false);
+    }
+  }
+
   async function handleSaveSong(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || !canWrite) return;
@@ -310,6 +371,10 @@ export function SongLibraryPanel({
       tags,
       sections: cleanedSections,
       defaultOrder: cleanedOrder.length > 0 ? cleanedOrder : cleanedSections.map((s) => s.id),
+      themeId: draft.themeId,
+      backgroundVideoId: draft.backgroundVideoId,
+      backgroundVideoUrl: draft.backgroundVideoUrl,
+      layout: draft.layout,
     };
 
     setSaving(true);
@@ -978,6 +1043,192 @@ export function SongLibraryPanel({
                   className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm disabled:opacity-70 dark:border-slate-700"
                 />
               </div>
+            </div>
+
+            {/* Per-song theme, background video & layout style */}
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+              <div>
+                <h4 className="text-sm font-semibold">{t.songStyleHeading}</h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.songStyleDescription}
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-1">
+                  <label htmlFor="song-theme" className="block text-xs font-medium">
+                    {t.scheduleItemThemeLabel}
+                  </label>
+                  <select
+                    id="song-theme"
+                    disabled={!canWrite}
+                    value={draft.themeId ?? ''}
+                    onChange={(e) => updateDraft((p) => ({ ...p, themeId: e.target.value || null }))}
+                    className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  >
+                    <option value="">{t.scheduleItemThemeDefault}</option>
+                    {themes.map((th) => (
+                      <option key={th.id} value={th.id}>
+                        {th.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="song-bg-video" className="block text-xs font-medium">
+                    {t.scheduleItemBgVideoLabel}
+                  </label>
+                  <select
+                    id="song-bg-video"
+                    disabled={!canWrite}
+                    value={draft.backgroundVideoId ?? ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value || null;
+                      const asset = nextId ? videoAssets.find((v) => v.id === nextId) : undefined;
+                      updateDraft((p) => ({
+                        ...p,
+                        backgroundVideoId: nextId,
+                        backgroundVideoUrl: asset?.url ?? null,
+                      }));
+                    }}
+                    className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  >
+                    <option value="">{t.scheduleItemBgVideoNone}</option>
+                    {videoAssets.map((vid) => (
+                      <option key={vid.id} value={vid.id}>
+                        🎬 {vid.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="song-layout-font" className="block text-xs font-medium">
+                    {t.slideFontSizeLabel}
+                  </label>
+                  <select
+                    id="song-layout-font"
+                    disabled={!canWrite}
+                    value={draft.layout.fontSize}
+                    onChange={(e) =>
+                      updateDraft((p) => ({
+                        ...p,
+                        layout: { ...p.layout, fontSize: e.target.value as SlideFontSize },
+                      }))
+                    }
+                    className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  >
+                    {(['sm', 'md', 'lg', 'xl'] as SlideFontSize[]).map((sz) => (
+                      <option key={sz} value={sz}>
+                        {t.slideFontOptions[sz]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="song-layout-align" className="block text-xs font-medium">
+                    {t.slideAlignLabel}
+                  </label>
+                  <select
+                    id="song-layout-align"
+                    disabled={!canWrite}
+                    value={draft.layout.textAlign}
+                    onChange={(e) =>
+                      updateDraft((p) => ({
+                        ...p,
+                        layout: { ...p.layout, textAlign: e.target.value as SlideTextAlign },
+                      }))
+                    }
+                    className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
+                  >
+                    {(['left', 'center', 'right'] as SlideTextAlign[]).map((al) => (
+                      <option key={al} value={al}>
+                        {t.slideAlignOptions[al]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {canWrite && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FileDropZone
+                    hint={t.dropFilesHint}
+                    disabled={uploadingVideo}
+                    onFiles={(files) => void handleUploadSongBackgroundVideo(files[0])}
+                    className="p-2"
+                  >
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800">
+                      <span>
+                        {uploadingVideo ? t.liveUploadingMedia : t.themeQuickUploadVideoLabel}
+                      </span>
+                      <input
+                        type="file"
+                        disabled={uploadingVideo}
+                        accept="video/mp4,video/webm"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void handleUploadSongBackgroundVideo(file);
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                  </FileDropZone>
+
+                  <div className="flex flex-wrap items-center gap-4 text-xs">
+                    <label className="flex items-center gap-1.5">
+                      <span>{t.slideMaxLinesLabel}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={draft.layout.maxLinesPerSlide}
+                        onChange={(e) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            layout: {
+                              ...p.layout,
+                              maxLinesPerSlide: Math.min(
+                                12,
+                                Math.max(1, Number(e.target.value) || 4),
+                              ),
+                            },
+                          }))
+                        }
+                        className="w-14 rounded border border-slate-300 bg-transparent px-1.5 py-0.5 text-xs tabular-nums dark:border-slate-700"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={draft.layout.showSectionLabel}
+                        onChange={(e) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            layout: { ...p.layout, showSectionLabel: e.target.checked },
+                          }))
+                        }
+                      />
+                      <span>{t.slideShowSectionLabel}</span>
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={draft.layout.uppercase}
+                        onChange={(e) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            layout: { ...p.layout, uppercase: e.target.checked },
+                          }))
+                        }
+                      />
+                      <span>{t.slideUppercaseLabel}</span>
+                    </label>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Structured sections */}

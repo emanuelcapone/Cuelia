@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
-import type { Song, SongSection } from '../../../../../packages/contracts/src/index.js';
+import {
+  DEFAULT_SLIDE_LAYOUT,
+  type SlideLayoutConfig,
+  type Song,
+  type SongSection,
+} from '../../../../../packages/contracts/src/index.js';
 import type { CueliaDatabase } from '../../db/client.js';
 import { song } from '../../db/schema.js';
 import {
@@ -62,6 +67,10 @@ function normalizeSongRow(row: {
   tags: string[];
   sections: SongSection[];
   defaultOrder: string[];
+  themeId?: string | null;
+  backgroundVideoId?: string | null;
+  backgroundVideoUrl?: string | null;
+  layout?: SlideLayoutConfig | null;
   archived: boolean;
   version: number;
   createdAt: Date | string;
@@ -80,6 +89,10 @@ function normalizeSongRow(row: {
     tags: Array.isArray(row.tags) ? [...row.tags] : [],
     sections: Array.isArray(row.sections) ? row.sections.map((s) => ({ ...s })) : [],
     defaultOrder: Array.isArray(row.defaultOrder) ? [...row.defaultOrder] : [],
+    themeId: row.themeId ?? null,
+    backgroundVideoId: row.backgroundVideoId ?? null,
+    backgroundVideoUrl: row.backgroundVideoUrl ?? null,
+    layout: row.layout ? { ...DEFAULT_SLIDE_LAYOUT, ...row.layout } : { ...DEFAULT_SLIDE_LAYOUT },
     archived: Boolean(row.archived),
     version: Number(row.version ?? 1),
     createdAt: toIso(row.createdAt),
@@ -184,6 +197,10 @@ export class DrizzleSongRepository implements SongRepository {
         tags: input.data.tags,
         sections: input.data.sections,
         defaultOrder: input.data.defaultOrder,
+        themeId: input.data.themeId,
+        backgroundVideoId: input.data.backgroundVideoId,
+        backgroundVideoUrl: input.data.backgroundVideoUrl,
+        layout: input.data.layout,
         searchText: input.data.searchText,
         archived: false,
         version: 1,
@@ -225,6 +242,10 @@ export class DrizzleSongRepository implements SongRepository {
         tags: input.data.tags,
         sections: input.data.sections,
         defaultOrder: input.data.defaultOrder,
+        themeId: input.data.themeId,
+        backgroundVideoId: input.data.backgroundVideoId,
+        backgroundVideoUrl: input.data.backgroundVideoUrl,
+        layout: input.data.layout,
         searchText: input.data.searchText,
         version: existing.version + 1,
         updatedAt: new Date(),
@@ -260,6 +281,10 @@ export class DrizzleSongRepository implements SongRepository {
         tags: [...original.tags],
         sections: original.sections.map((s) => ({ ...s })),
         defaultOrder: [...original.defaultOrder],
+        themeId: original.themeId ?? null,
+        backgroundVideoId: original.backgroundVideoId ?? null,
+        backgroundVideoUrl: original.backgroundVideoUrl ?? null,
+        layout: original.layout ? { ...DEFAULT_SLIDE_LAYOUT, ...original.layout } : { ...DEFAULT_SLIDE_LAYOUT },
         searchText: buildSongSearchText({
           title,
           author: original.author,
@@ -299,6 +324,10 @@ interface MemorySongRecord {
   tags: string[];
   sections: SongSection[];
   defaultOrder: string[];
+  themeId: string | null;
+  backgroundVideoId: string | null;
+  backgroundVideoUrl: string | null;
+  layout: SlideLayoutConfig;
   searchText: string;
   archived: boolean;
   version: number;
@@ -353,6 +382,10 @@ export class MemorySongRepository implements SongRepository {
       tags: [...input.data.tags],
       sections: input.data.sections.map((s) => ({ ...s })),
       defaultOrder: [...input.data.defaultOrder],
+      themeId: input.data.themeId,
+      backgroundVideoId: input.data.backgroundVideoId,
+      backgroundVideoUrl: input.data.backgroundVideoUrl,
+      layout: { ...input.data.layout },
       searchText: input.data.searchText,
       archived: false,
       version: 1,
@@ -384,6 +417,10 @@ export class MemorySongRepository implements SongRepository {
     record.tags = [...input.data.tags];
     record.sections = input.data.sections.map((s) => ({ ...s }));
     record.defaultOrder = [...input.data.defaultOrder];
+    record.themeId = input.data.themeId;
+    record.backgroundVideoId = input.data.backgroundVideoId;
+    record.backgroundVideoUrl = input.data.backgroundVideoUrl;
+    record.layout = { ...input.data.layout };
     record.searchText = input.data.searchText;
     record.version += 1;
     record.updatedAt = new Date();
@@ -412,6 +449,10 @@ export class MemorySongRepository implements SongRepository {
         tags: [...original.tags],
         sections: original.sections.map((s) => ({ ...s })),
         defaultOrder: [...original.defaultOrder],
+        themeId: original.themeId ?? null,
+        backgroundVideoId: original.backgroundVideoId ?? null,
+        backgroundVideoUrl: original.backgroundVideoUrl ?? null,
+        layout: original.layout ? { ...DEFAULT_SLIDE_LAYOUT, ...original.layout } : { ...DEFAULT_SLIDE_LAYOUT },
         searchText: buildSongSearchText({
           title,
           author: original.author,

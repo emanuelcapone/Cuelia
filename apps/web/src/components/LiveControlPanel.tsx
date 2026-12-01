@@ -16,7 +16,6 @@ import {
   COUNTDOWN_SIZES,
   COUNTDOWN_STYLES,
   DEFAULT_LIVE_AUTOMATION_STATE,
-  DEFAULT_SLIDE_LAYOUT,
   LIVE_OUTPUT_MODES,
   STT_PROVIDERS,
   biblePassageToScheduleItem,
@@ -25,6 +24,7 @@ import {
   isPresentationMimeType,
   isVideoMimeType,
   mediaAssetToScheduleItem,
+  songToScheduleItem,
   type AutomationMode,
   type BibleBookSummary,
   type BibleTranslationSummary,
@@ -124,25 +124,7 @@ function loadShortcuts(): ShortcutMap {
 }
 
 function songToQuickScheduleItem(song: Song): ScheduleItem {
-  const sections = song.sections.map((s) => ({ ...s }));
-  const order = song.defaultOrder.length > 0 ? [...song.defaultOrder] : sections.map((s) => s.id);
-  return {
-    id: `quick_${song.id}`,
-    kind: 'song',
-    title: song.title,
-    subtitle: [song.author, song.musicalKey].filter(Boolean).join(' · '),
-    notes: song.notes,
-    songId: song.id,
-    songSnapshot: {
-      author: song.author,
-      language: song.language,
-      musicalKey: song.musicalKey,
-      sections,
-      order,
-    },
-    customBody: '',
-    layout: { ...DEFAULT_SLIDE_LAYOUT },
-  };
+  return songToScheduleItem(song, { itemId: `quick_${song.id}` });
 }
 
 function formatKeyBadge(key: string): string {
@@ -166,7 +148,7 @@ export function LiveControlPanel({
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [bibleTranslations, setBibleTranslations] = useState<BibleTranslationSummary[]>([]);
   const [selectedBibleTranslationId, setSelectedBibleTranslationId] = useState<string>('');
-  const [secondaryBibleTranslationId, setSecondaryBibleTranslationId] = useState<string>('');
+  const [secondaryBibleTranslationIds, setSecondaryBibleTranslationIds] = useState<string[]>([]);
   const [favoriteBibleId, setFavoriteBibleIdState] = useState<string>(() =>
     getFavoriteBibleId(workspaceId),
   );
@@ -1075,12 +1057,25 @@ export function LiveControlPanel({
     if (!rawRef) return;
     setErrorText(null);
     try {
-      const passage = await fetchBiblePassage({
-        translationId,
-        workspaceId,
-        ref: rawRef,
-      });
-      const item = biblePassageToScheduleItem(passage);
+      const extraIds = secondaryBibleTranslationIds.filter((id) => id && id !== translationId);
+      const [passage, ...secondaryResults] = await Promise.all([
+        fetchBiblePassage({
+          translationId,
+          workspaceId,
+          ref: rawRef,
+        }),
+        ...extraIds.map((trId) =>
+          fetchBiblePassage({
+            translationId: trId,
+            workspaceId,
+            ref: rawRef,
+          }).catch(() => null),
+        ),
+      ]);
+      const secondaryPassages = secondaryResults.filter(
+        (res): res is NonNullable<typeof res> => res !== null,
+      );
+      const item = biblePassageToScheduleItem(passage, { secondaryPassages });
       if (target === 'preview') {
         setPreviewItem(item);
         setPreviewSlideIndex(0);
@@ -1098,34 +1093,103 @@ export function LiveControlPanel({
     }
   }
 
+  async function handleUpdatePreviewSongStyle(patch: {
+    themeId?: string | null;
+    backgroundVideoId?: string | null;
+    backgroundVideoUrl?: string | null;
+  }) {
+    if (!previewItem || previewItem.kind !== 'song') return;
+    const updatedItem: ScheduleItem = { ...previewItem, ...patch };
+    setPreviewItem(updatedItem);
+
+    if (selectedSchedule && selectedSchedule.items.some((it) => it.id === previewItem.id)) {
+      const nextItems = selectedSchedule.items.map((it) =>
+        it.id === previewItem.id ? updatedItem : it,
+      );
+      try {
+        const savedSch = await updateSchedule(
+          selectedSchedule.id,
+          {
+            title: selectedSchedule.title,
+            serviceDate: selectedSchedule.serviceDate,
+            notes: selectedSchedule.notes,
+            items: nextItems,
+          },
+          selectedSchedule.version,
+        );
+        setSchedules((prev) => prev.map((s) => (s.id === savedSch.id ? savedSch : s)));
+      } catch {
+        // Ignore transient schedule update conflict; local preview stays updated.
+      }
+    }
+
+    if (previewItem.songId) {
+      const baseSong = songs.find((s) => s.id === previewItem.songId);
+      if (baseSong) {
+        try {
+          const savedSong = await updateSong(
+            baseSong.id,
+            {
+              title: baseSong.title,
+              author: baseSong.author,
+              language: baseSong.language,
+              musicalKey: baseSong.musicalKey,
+              copyright: baseSong.copyright,
+              ccliNumber: baseSong.ccliNumber,
+              notes: baseSong.notes,
+              tags: baseSong.tags,
+              sections: baseSong.sections,
+              defaultOrder: baseSong.defaultOrder,
+              themeId: updatedItem.themeId ?? null,
+              backgroundVideoId: updatedItem.backgroundVideoId ?? null,
+              backgroundVideoUrl: updatedItem.backgroundVideoUrl ?? null,
+              layout: baseSong.layout ?? updatedItem.layout,
+            },
+            baseSong.version,
+          );
+          setSongs((prev) => prev.map((s) => (s.id === savedSong.id ? savedSong : s)));
+        } catch {
+          // Ignore permission/version errors cleanly.
+        }
+      }
+    }
+  }
+
   async function handleQuickBibleLookup(
     event?: FormEvent<HTMLFormElement>,
     addToSchedule = false,
     overrideRef?: string,
+    overrideSecondaryIds?: string[],
   ) {
     event?.preventDefault();
     const ref = (overrideRef ?? bibleRefInput).trim();
     if (!ref || !selectedBibleTranslationId) return;
+    const extraIds = (overrideSecondaryIds ?? secondaryBibleTranslationIds).filter(
+      (id) => id && id !== selectedBibleTranslationId,
+    );
     setBibleDropdownOpen(false);
     setBibleLoading(true);
     setErrorText(null);
     try {
-      const [passage, secondaryPassage] = await Promise.all([
+      const [passage, ...secondaryResults] = await Promise.all([
         fetchBiblePassage({
           translationId: selectedBibleTranslationId,
           workspaceId,
           ref,
         }),
-        secondaryBibleTranslationId && secondaryBibleTranslationId !== selectedBibleTranslationId
-          ? fetchBiblePassage({
-            translationId: secondaryBibleTranslationId,
+        ...extraIds.map((trId) =>
+          fetchBiblePassage({
+            translationId: trId,
             workspaceId,
             ref,
-          }).catch(() => null)
-          : Promise.resolve(null),
+          }).catch(() => null),
+        ),
       ]);
+      const secondaryPassages = secondaryResults.filter(
+        (res): res is NonNullable<typeof res> => res !== null,
+      );
       const item = biblePassageToScheduleItem(passage, {
-        secondaryPassage,
+        secondaryPassages,
       });
       setLastBibleItem(item);
       if (addToSchedule) {
@@ -1141,6 +1205,16 @@ export function LiveControlPanel({
     }
   }
 
+  function handleToggleSecondaryBibleTranslation(trId: string) {
+    const nextIds = secondaryBibleTranslationIds.includes(trId)
+      ? secondaryBibleTranslationIds.filter((id) => id !== trId)
+      : [...secondaryBibleTranslationIds, trId];
+    setSecondaryBibleTranslationIds(nextIds);
+    if (bibleRefInput.trim() && lastBibleItem) {
+      void handleQuickBibleLookup(undefined, false, bibleRefInput.trim(), nextIds);
+    }
+  }
+
   const liveCountdown = useCountdownDisplay(liveState?.countdown);
   const currentLiveSlide = liveState ? (liveState.slides[liveState.slideIndex] ?? null) : null;
   const currentPreviewSlide = previewSlides[previewSlideIndex] ?? null;
@@ -1149,14 +1223,20 @@ export function LiveControlPanel({
   const matchingBibleBooks = useMemo(() => {
     const q = bibleRefInput.trim().toLowerCase();
     if (!q) return bibleBooks.slice(0, 12);
-    return bibleBooks
-      .filter(
-        (b) =>
-          b.name.toLowerCase().includes(q) ||
-          b.id.toLowerCase().includes(q) ||
-          b.aliases.some((a) => a.toLowerCase().includes(q)),
-      )
-      .slice(0, 12);
+    const scored: Array<{ book: BibleBookSummary; rank: number }> = [];
+    for (const b of bibleBooks) {
+      const nameL = b.name.toLowerCase();
+      const idL = b.id.toLowerCase();
+      const aliasesL = b.aliases.map((a) => a.toLowerCase());
+      let rank = 99;
+      if (nameL === q || idL === q || aliasesL.includes(q)) rank = 0;
+      else if (nameL.startsWith(q)) rank = 1;
+      else if (aliasesL.some((a) => a.startsWith(q))) rank = 2;
+      else if (nameL.includes(q) || idL.includes(q) || aliasesL.some((a) => a.includes(q))) rank = 3;
+      if (rank < 99) scored.push({ book: b, rank });
+    }
+    scored.sort((a, b) => a.rank - b.rank || a.book.name.length - b.book.name.length);
+    return scored.slice(0, 12).map((entry) => entry.book);
   }, [bibleBooks, bibleRefInput]);
 
   function renderCanvasCountdownBadge(opts: {
@@ -1634,21 +1714,34 @@ export function LiveControlPanel({
                   </div>
                 )}
                 {bibleTranslations.length > 1 && (
-                  <select
-                    aria-label={t.bibleSecondaryTranslationLabel}
-                    value={secondaryBibleTranslationId}
-                    onChange={(e) => setSecondaryBibleTranslationId(e.target.value)}
-                    className="w-full rounded-md border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-                  >
-                    <option value="">{t.bibleSecondaryTranslationNone}</option>
-                    {bibleTranslations
-                      .filter((tr) => tr.id !== selectedBibleTranslationId)
-                      .map((tr) => (
-                        <option key={tr.id} value={tr.id}>
-                          + {tr.code} · {tr.name} [{tr.language.toUpperCase()}]
-                        </option>
-                      ))}
-                  </select>
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {t.bibleExtraTranslationsLabel}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {bibleTranslations
+                        .filter((tr) => tr.id !== selectedBibleTranslationId)
+                        .map((tr) => {
+                          const active = secondaryBibleTranslationIds.includes(tr.id);
+                          return (
+                            <button
+                              key={tr.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => handleToggleSecondaryBibleTranslation(tr.id)}
+                              className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                active
+                                  ? 'border-amber-500 bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                                  : 'border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {active ? '✓ ' : '+ '}
+                              {tr.code} [{tr.language.toUpperCase()}]
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
                 )}
                 {quickAddFeedback && (
                   <p role="status" className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
@@ -2133,6 +2226,47 @@ export function LiveControlPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                {canControlLive && previewItem?.kind === 'song' && (
+                  <>
+                    <select
+                      aria-label={t.scheduleItemThemeLabel}
+                      value={previewItem.themeId ?? ''}
+                      onChange={(e) =>
+                        void handleUpdatePreviewSongStyle({ themeId: e.target.value || null })
+                      }
+                      className="max-w-[125px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                    >
+                      <option value="">{t.scheduleItemThemeDefault}</option>
+                      {themes.map((th) => (
+                        <option key={th.id} value={th.id}>
+                          {th.name}
+                        </option>
+                      ))}
+                    </select>
+                    {videoAssets.length > 0 && (
+                      <select
+                        aria-label={t.scheduleItemBgVideoLabel}
+                        value={previewItem.backgroundVideoId ?? ''}
+                        onChange={(e) => {
+                          const nextId = e.target.value || null;
+                          const asset = nextId ? videoAssets.find((v) => v.id === nextId) : null;
+                          void handleUpdatePreviewSongStyle({
+                            backgroundVideoId: nextId,
+                            backgroundVideoUrl: asset?.url ?? null,
+                          });
+                        }}
+                        className="max-w-[125px] rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      >
+                        <option value="">{t.scheduleItemBgVideoNone}</option>
+                        {videoAssets.map((vid) => (
+                          <option key={vid.id} value={vid.id}>
+                            🎬 {vid.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </>
+                )}
                 {previewItem?.kind === 'bible' && bibleTranslations.length > 1 && (
                   <select
                     aria-label={t.bibleSwitchProjectionLabel}
@@ -2251,129 +2385,193 @@ export function LiveControlPanel({
           </div>
 
           {/* Preview 16:9 canvas at bottom (Quelea-style) */}
-          <div className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-black p-4 text-white">
-            {previewItem?.backgroundVideoUrl &&
-              !currentPreviewSlide?.imageUrl &&
-              !currentPreviewSlide?.videoUrl &&
-              !currentPreviewSlide?.pdfUrl && (
-                <>
-                  <video
-                    key={previewItem.backgroundVideoUrl}
-                    src={previewItem.backgroundVideoUrl}
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                  />
-                  <div className="pointer-events-none absolute inset-0 bg-slate-950/45" />
-                </>
-              )}
-            {currentPreviewSlide?.imageUrl ? (
-              <>
-                <img
-                  src={currentPreviewSlide.imageUrl}
-                  alt={currentPreviewSlide.text || previewItem?.title || ''}
-                  referrerPolicy="no-referrer"
-                  className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
-                />
-                <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
-                  <span className="rounded bg-black/55 px-1.5 py-0.5">
-                    {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
-                  </span>
-                  {previewSlides.length > 0 && (
-                    <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
-                      {previewSlideIndex + 1} / {previewSlides.length}
-                    </span>
-                  )}
-                </div>
-              </>
-            ) : currentPreviewSlide?.videoUrl ? (
-              <>
-                <video
-                  key={currentPreviewSlide.videoUrl}
-                  src={currentPreviewSlide.videoUrl}
-                  controls
-                  muted
-                  playsInline
-                  className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
-                />
-                <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
-                  <span className="rounded bg-black/55 px-1.5 py-0.5">
-                    {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
-                  </span>
-                  {previewSlides.length > 0 && (
-                    <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
-                      {previewSlideIndex + 1} / {previewSlides.length}
-                    </span>
-                  )}
-                </div>
-              </>
-            ) : currentPreviewSlide?.pdfUrl ? (
-              <>
-                <iframe
-                  key={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}`}
-                  src={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
-                  title={currentPreviewSlide.text || previewItem?.title || 'PDF'}
-                  className="absolute inset-0 h-full w-full border-0 bg-white"
-                />
-                <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
-                  <span className="rounded bg-black/65 px-1.5 py-0.5">
-                    {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
-                  </span>
-                  {previewSlides.length > 0 && (
-                    <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
-                      {previewSlideIndex + 1} / {previewSlides.length}
-                    </span>
-                  )}
-                </div>
-              </>
-            ) : previewItem?.kind === 'countdown' ? null : (
-              <>
-                <div className="relative z-10 flex min-h-[1rem] items-center justify-between text-[11px] text-slate-400">
-                  <span>{currentPreviewSlide?.sectionLabel ?? ''}</span>
-                  {previewSlides.length > 0 && (
-                    <span className="tabular-nums">
-                      {previewSlideIndex + 1} / {previewSlides.length}
-                    </span>
-                  )}
-                </div>
+          {(() => {
+            const previewTheme = previewItem?.themeId
+              ? themes.find((th) => th.id === previewItem.themeId) ?? liveState?.activeTheme
+              : liveState?.activeTheme;
+            const previewStyle = previewTheme?.mainStyle;
+            const previewBgVideoUrl =
+              previewItem?.backgroundVideoUrl ??
+              (previewStyle?.backgroundType === 'video' ? previewStyle.backgroundImageUrl : null);
+            const previewBgImageUrl =
+              !previewBgVideoUrl && previewStyle?.backgroundType === 'image'
+                ? previewStyle.backgroundImageUrl
+                : null;
 
-                <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
-                  {currentPreviewSlide ? (
+            return (
+              <div
+                className="relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-md border border-slate-800 bg-black p-4 text-white"
+                style={
+                  previewStyle
+                    ? {
+                        background:
+                          previewStyle.backgroundType === 'gradient'
+                            ? `linear-gradient(135deg, ${previewStyle.backgroundColor}, ${previewStyle.backgroundGradientEnd})`
+                            : previewStyle.backgroundColor,
+                        color: previewStyle.textColor,
+                        fontFamily:
+                          FONT_FAMILY_STACKS[previewStyle.fontFamily] ?? FONT_FAMILY_STACKS.sans,
+                      }
+                    : undefined
+                }
+              >
+                {previewBgVideoUrl &&
+                  !currentPreviewSlide?.imageUrl &&
+                  !currentPreviewSlide?.videoUrl &&
+                  !currentPreviewSlide?.pdfUrl && (
                     <>
-                      <p className="whitespace-pre-line text-base font-semibold leading-snug text-white drop-shadow sm:text-lg">
-                        {currentPreviewSlide.text}
-                      </p>
-                      {currentPreviewSlide.secondaryText && (
-                        <p className="mt-2 whitespace-pre-line text-xs italic text-amber-200/95">
-                          {currentPreviewSlide.secondaryText}
-                        </p>
-                      )}
+                      <video
+                        key={previewBgVideoUrl}
+                        src={previewBgVideoUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-0 bg-black"
+                        style={{ opacity: previewStyle?.overlayOpacity ?? 0.45 }}
+                      />
                     </>
-                  ) : (
-                    <p className="text-xs text-slate-400">{t.livePreviewEmptyMessage}</p>
                   )}
-                </div>
+                {previewBgImageUrl &&
+                  !currentPreviewSlide?.imageUrl &&
+                  !currentPreviewSlide?.videoUrl &&
+                  !currentPreviewSlide?.pdfUrl && (
+                    <>
+                      <img
+                        src={previewBgImageUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-0 bg-black"
+                        style={{ opacity: previewStyle?.overlayOpacity ?? 0.45 }}
+                      />
+                    </>
+                  )}
+                {currentPreviewSlide?.imageUrl ? (
+                  <>
+                    <img
+                      src={currentPreviewSlide.imageUrl}
+                      alt={currentPreviewSlide.text || previewItem?.title || ''}
+                      referrerPolicy="no-referrer"
+                      className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
+                    />
+                    <div className="relative z-10 flex items-center justify-between text-[11px] text-white">
+                      <span className="rounded bg-black/55 px-1.5 py-0.5">
+                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                      </span>
+                      {previewSlides.length > 0 && (
+                        <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                          {previewSlideIndex + 1} / {previewSlides.length}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : currentPreviewSlide?.videoUrl ? (
+                  <>
+                    <video
+                      key={currentPreviewSlide.videoUrl}
+                      src={currentPreviewSlide.videoUrl}
+                      controls
+                      muted
+                      playsInline
+                      className={`absolute inset-0 h-full w-full ${IMAGE_FIT_CLASSES[currentPreviewSlide.imageFit ?? 'contain']}`}
+                    />
+                    <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
+                      <span className="rounded bg-black/55 px-1.5 py-0.5">
+                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                      </span>
+                      {previewSlides.length > 0 && (
+                        <span className="rounded bg-black/55 px-1.5 py-0.5 tabular-nums">
+                          {previewSlideIndex + 1} / {previewSlides.length}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : currentPreviewSlide?.pdfUrl ? (
+                  <>
+                    <iframe
+                      key={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}`}
+                      src={`${currentPreviewSlide.pdfUrl}#page=${currentPreviewSlide.pdfPage ?? 1}&view=Fit&toolbar=0&navpanes=0`}
+                      title={currentPreviewSlide.text || previewItem?.title || 'PDF'}
+                      className="absolute inset-0 h-full w-full border-0 bg-white"
+                    />
+                    <div className="pointer-events-none relative z-10 flex items-center justify-between text-[11px] text-white">
+                      <span className="rounded bg-black/65 px-1.5 py-0.5">
+                        {currentPreviewSlide.sectionLabel ?? previewItem?.title ?? ''}
+                      </span>
+                      {previewSlides.length > 0 && (
+                        <span className="rounded bg-black/65 px-1.5 py-0.5 tabular-nums">
+                          {previewSlideIndex + 1} / {previewSlides.length}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : previewItem?.kind === 'countdown' ? null : (
+                  <>
+                    <div className="relative z-10 flex min-h-[1rem] items-center justify-between text-[11px] opacity-75">
+                      <span>{currentPreviewSlide?.sectionLabel ?? ''}</span>
+                      {previewSlides.length > 0 && (
+                        <span className="tabular-nums">
+                          {previewSlideIndex + 1} / {previewSlides.length}
+                        </span>
+                      )}
+                    </div>
 
-                <div className="relative z-10 min-h-[1rem] text-right text-[11px] text-slate-400">
-                  {previewItem?.subtitle ?? ''}
-                </div>
-              </>
-            )}
-            {previewItem?.kind === 'countdown' &&
-              previewItem.countdownConfig &&
-              renderCanvasCountdownBadge({
-                formatted: formatCountdownSeconds(
-                  previewItem.countdownConfig.durationSeconds,
-                  previewItem.countdownConfig.format ?? 'mm_ss',
-                ),
-                label: previewItem.countdownConfig.label,
-                position: previewItem.countdownConfig.position ?? 'top-right',
-                size: previewItem.countdownConfig.size ?? 'md',
-                styleVariant: previewItem.countdownConfig.style ?? 'card',
-              })}
-          </div>
+                    <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
+                      {currentPreviewSlide ? (
+                        <>
+                          <p
+                            className="whitespace-pre-line text-base font-semibold leading-snug drop-shadow sm:text-lg"
+                            style={{
+                              fontWeight: previewStyle
+                                ? (FONT_WEIGHT_VALUES[previewStyle.fontWeight ?? 'semibold'] ?? 600)
+                                : undefined,
+                              letterSpacing: previewStyle
+                                ? LETTER_SPACING_VALUES[previewStyle.letterSpacing ?? 'normal']
+                                : undefined,
+                            }}
+                          >
+                            {currentPreviewSlide.text}
+                          </p>
+                          {currentPreviewSlide.secondaryText && (
+                            <p
+                              className="mt-2 whitespace-pre-line text-xs font-normal leading-snug opacity-95"
+                              style={{ color: previewStyle?.accentColor ?? '#fde68a' }}
+                            >
+                              {currentPreviewSlide.secondaryText}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-xs opacity-70">{t.livePreviewEmptyMessage}</p>
+                      )}
+                    </div>
+
+                    <div className="relative z-10 min-h-[1rem] text-right text-[11px] opacity-75">
+                      {previewItem?.subtitle ?? ''}
+                    </div>
+                  </>
+                )}
+                {previewItem?.kind === 'countdown' &&
+                  previewItem.countdownConfig &&
+                  renderCanvasCountdownBadge({
+                    formatted: formatCountdownSeconds(
+                      previewItem.countdownConfig.durationSeconds,
+                      previewItem.countdownConfig.format ?? 'mm_ss',
+                    ),
+                    label: previewItem.countdownConfig.label,
+                    position: previewItem.countdownConfig.position ?? 'top-right',
+                    size: previewItem.countdownConfig.size ?? 'md',
+                    styleVariant: previewItem.countdownConfig.style ?? 'card',
+                  })}
+              </div>
+            );
+          })()}
         </section>
 
         {/* Column 3: LIVE (Quelea-style: slide list on top, 16:9 canvas below) */}
@@ -2692,7 +2890,10 @@ export function LiveControlPanel({
                             </p>
                             {(liveState?.showSubtitles ?? true) &&
                               currentLiveSlide.secondaryText && (
-                                <p className="mt-2 whitespace-pre-line text-xs italic opacity-85">
+                                <p
+                                  className="mt-2 whitespace-pre-line text-xs font-normal leading-snug opacity-95"
+                                  style={{ color: style?.accentColor ?? '#fde68a' }}
+                                >
                                   {currentLiveSlide.secondaryText}
                                 </p>
                               )}

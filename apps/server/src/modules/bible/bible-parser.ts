@@ -60,19 +60,29 @@ function parseJsonBible(content: string): ParsedBibleImport {
       ? parsed.books
       : [];
 
+  const usedBookIds = new Set<string>();
   const books: StoredBibleBook[] = [];
   for (let i = 0; i < Math.min(rawBooks.length, 100); i += 1) {
     const rawBook = rawBooks[i];
     if (!rawBook || typeof rawBook !== 'object') continue;
     const obj = rawBook as Record<string, unknown>;
-    const bookName = String(obj.name ?? obj.abbrev ?? '').trim().slice(0, 80);
+    const bookName = String(
+      obj.name ?? obj.title ?? obj.book ?? obj.bookName ?? obj.abbrev ?? '',
+    )
+      .trim()
+      .slice(0, 80);
     if (!bookName) continue;
-    const bookId =
+    const baseBookId =
       String(obj.id ?? obj.abbrev ?? bookName.slice(0, 3))
         .trim()
         .toUpperCase()
         .replace(/[^A-Z0-9_-]/g, '')
         .slice(0, 16) || `BK${i + 1}`;
+    let bookId = baseBookId;
+    if (usedBookIds.has(bookId)) {
+      bookId = `${baseBookId.slice(0, 11)}_${i + 1}`;
+    }
+    usedBookIds.add(bookId);
     const aliases = Array.isArray(obj.aliases)
       ? obj.aliases
           .filter((a): a is string => typeof a === 'string')
@@ -142,6 +152,7 @@ function parseZefaniaXml(rawXml: string, fallbackMeta?: { code?: string; name?: 
       .slice(0, 16) || 'XML';
   const language = (fallbackMeta?.language?.trim() || 'it').toLowerCase().slice(0, 16);
 
+  const usedZefIds = new Set<string>();
   const books: StoredBibleBook[] = [];
   const bookRe = /<BIBLEBOOK\b([^>]*)>([\s\S]*?)<\/BIBLEBOOK>/gi;
   let bookMatch: RegExpExecArray | null;
@@ -154,7 +165,9 @@ function parseZefaniaXml(rawXml: string, fallbackMeta?: { code?: string; name?: 
     const bookName = (readXmlAttr(attrs, 'bname') || `Libro ${bookIdx}`).slice(0, 80);
     const shortAlias = readXmlAttr(attrs, 'bsname').toLowerCase();
     const bookNum = readXmlAttr(attrs, 'bnumber') || String(bookIdx);
-    const bookId = `B${bookNum}`.replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+    const baseZefId = `B${bookNum}`.replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || `B${bookIdx}`;
+    const bookId = usedZefIds.has(baseZefId) ? `${baseZefId.slice(0, 11)}_${bookIdx}` : baseZefId;
+    usedZefIds.add(bookId);
 
     const chapters: Record<string, Record<string, string>> = {};
     const chapRe = /<CHAPTER\b([^>]*)>([\s\S]*?)<\/CHAPTER>/gi;
@@ -235,13 +248,11 @@ function parseOsisXml(rawXml: string, fallbackMeta?: { code?: string; name?: str
     addOsisVerse(readXmlAttr(match[1] ?? '', 'osisID'), match[2] ?? '');
   }
 
-  if (booksById.size === 0) {
-    const milestoneRe = /<verse\b([^>]*)\bosisID\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*\/>([\s\S]*?)(?=<verse\b[^>]*\beID=|<\/chapter>|<\/div>|$)/gi;
-    while ((match = milestoneRe.exec(xml)) !== null) {
-      const osisId = decodeXmlEntities((match[2] ?? match[3] ?? '').trim());
-      if (osisId) {
-        addOsisVerse(osisId, match[4] ?? '');
-      }
+  const milestoneRe = /<verse\b([^>]*)\bosisID\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*\/>([\s\S]*?)(?=<verse\b[^>]*\beID=|<\/chapter>|<\/div>|$)/gi;
+  while ((match = milestoneRe.exec(xml)) !== null) {
+    const osisId = decodeXmlEntities((match[2] ?? match[3] ?? '').trim());
+    if (osisId) {
+      addOsisVerse(osisId, match[4] ?? '');
     }
   }
 
@@ -356,7 +367,7 @@ const CANONICAL_BOOK_ALIASES: ReadonlyArray<readonly string[]> = [
   ['ezra', 'ezr', 'esd', 'esdra', 'esdras', 'b15'],
   ['neh', 'ne', 'neemia', 'nehemiah', 'nehemias', 'nehemie', 'b16'],
   ['esth', 'est', 'ester', 'esther', 'b17'],
-  ['job', 'jb', 'gb', 'giobbe', 'b18'],
+  ['job', 'jb', 'gb', 'giobbe', 'hiob', 'b18'],
   ['ps', 'psa', 'sl', 'sal', 'salmi', 'salmo', 'psalms', 'psalm', 'salmos', 'psaumes', 'b19'],
   ['prov', 'pr', 'prv', 'proverbi', 'proverbs', 'proverbios', 'proverbes', 'b20'],
   ['eccl', 'ec', 'qo', 'ecclesiaste', 'qoelet', 'ecclesiastes', 'b21'],
@@ -378,10 +389,25 @@ const CANONICAL_BOOK_ALIASES: ReadonlyArray<readonly string[]> = [
   ['hag', 'hg', 'ag', 'aggeo', 'haggai', 'hageo', 'aggee', 'b37'],
   ['zech', 'zec', 'zc', 'zaccaria', 'zechariah', 'zacarias', 'zacharie', 'b38'],
   ['mal', 'ml', 'malachia', 'malachi', 'malaquias', 'malachie', 'b39'],
-  ['matt', 'mt', 'matteo', 'matthew', 'mateo', 'matthieu', 'b40'],
-  ['mark', 'mk', 'mr', 'mc', 'marco', 'marcos', 'marc', 'b41'],
-  ['luke', 'lk', 'lc', 'lu', 'luca', 'lucas', 'luc', 'b42'],
-  ['john', 'jhn', 'jn', 'gv', 'giovanni', 'juan', 'jean', 'b43'],
+  ['matt', 'mt', 'matteo', 'matthew', 'mateo', 'matthieu', 'matthaus', 'b40'],
+  ['mark', 'mk', 'mr', 'mc', 'marco', 'marcos', 'marc', 'markus', 'b41'],
+  ['luke', 'lk', 'lc', 'lu', 'luca', 'lucas', 'luc', 'lukas', 'b42'],
+  [
+    'john',
+    'jhn',
+    'jn',
+    'joh',
+    'jo',
+    'gv',
+    'giovanni',
+    'juan',
+    'jean',
+    'johannes',
+    'joao',
+    'ioan',
+    'ioannes',
+    'b43',
+  ],
   ['acts', 'act', 'ac', 'at', 'atti', 'atti degli apostoli', 'hechos', 'actes', 'b44'],
   ['rom', 'rm', 'ro', 'romani', 'romans', 'romanos', 'romains', 'b45'],
   ['1cor', '1co', '1 corinzi', '1 corinthians', '1 corintios', '1 corinthiens', 'b46'],
@@ -404,21 +430,53 @@ const CANONICAL_BOOK_ALIASES: ReadonlyArray<readonly string[]> = [
   ['2john', '2jn', '2gv', '2 giovanni', '2 john', '2 juan', '2 jean', 'b63'],
   ['3john', '3jn', '3gv', '3 giovanni', '3 john', '3 juan', '3 jean', 'b64'],
   ['jude', 'jud', 'gd', 'giuda', 'judas', 'b65'],
-  ['rev', 're', 'ap', 'apocalisse', 'revelation', 'apocalipsis', 'apocalypse', 'b66'],
+  ['rev', 're', 'ap', 'apocalisse', 'revelation', 'apocalipsis', 'apocalypse', 'offenbarung', 'b66'],
 ];
 
-function resolveCanonicalBookIndex(raw: string): number | null {
-  const norm = normalizeLookupText(raw).replace(/\./g, '');
+function stripBookTitlePrefixes(raw: string): string {
+  return normalizeLookupText(raw)
+    .replace(/\./g, '')
+    .replace(
+      /^(?:gospel of|the gospel of|gospel according to|vangelo di|vangelo secondo|evangelio segun|evangelio de|evangile selon|evangelium nach|santo|santa|san|saint|st)\s+/i,
+      '',
+    )
+    .replace(/^(?:san|saint|st)\s+/i, '')
+    .trim();
+}
+
+function resolveCanonicalBookIndex(raw: string, allowPrefix = true): number | null {
+  const norm = stripBookTitlePrefixes(raw);
   if (!norm) return null;
   for (let i = 0; i < CANONICAL_BOOK_ALIASES.length; i += 1) {
     if (CANONICAL_BOOK_ALIASES[i]!.includes(norm)) return i;
   }
-  for (let i = 0; i < CANONICAL_BOOK_ALIASES.length; i += 1) {
-    if (CANONICAL_BOOK_ALIASES[i]!.some((alias) => alias.length >= 3 && alias.startsWith(norm))) {
-      return i;
+  if (allowPrefix && norm.length >= 3) {
+    for (let i = 0; i < CANONICAL_BOOK_ALIASES.length; i += 1) {
+      if (CANONICAL_BOOK_ALIASES[i]!.some((alias) => alias.length >= 3 && alias.startsWith(norm))) {
+        return i;
+      }
     }
   }
   return null;
+}
+
+export function getCanonicalAliasesForBook(
+  book: Pick<StoredBibleBook, 'id' | 'name' | 'aliases'>,
+): string[] {
+  const idx =
+    resolveCanonicalBookIndex(book.id, false) ??
+    resolveCanonicalBookIndex(book.name, false) ??
+    book.aliases
+      .map((a) => resolveCanonicalBookIndex(a, false))
+      .find((v): v is number => v !== null) ??
+    null;
+  const merged = new Set(book.aliases.map((a) => a.toLowerCase()));
+  if (idx !== null) {
+    for (const alias of CANONICAL_BOOK_ALIASES[idx]!) {
+      merged.add(alias);
+    }
+  }
+  return [...merged];
 }
 
 export function findBookByQuery(books: StoredBibleBook[], query: string): StoredBibleBook | null {
@@ -435,17 +493,36 @@ export function findBookByQuery(books: StoredBibleBook[], query: string): Stored
       return book;
     }
   }
-  // 2. Prefix match on name or alias
-  for (const book of books) {
-    if (
-      normalizeLookupText(book.name).startsWith(norm) ||
-      book.aliases.some((a) => normalizeLookupText(a).startsWith(norm))
-    ) {
-      return book;
+
+  // 2. Exact cross-language canonical match BEFORE loose prefix matching
+  // (Prevents e.g. "jo" or "john" from accidentally matching "Job" earlier in the book list.)
+  const exactCanonicalIdx = resolveCanonicalBookIndex(norm, false);
+  if (exactCanonicalIdx !== null) {
+    for (const book of books) {
+      if (
+        resolveCanonicalBookIndex(book.id, false) === exactCanonicalIdx ||
+        resolveCanonicalBookIndex(book.name, false) === exactCanonicalIdx ||
+        book.aliases.some((a) => resolveCanonicalBookIndex(a, false) === exactCanonicalIdx)
+      ) {
+        return book;
+      }
     }
   }
-  // 3. Cross-language canonical book matching (e.g. "Giovanni" <-> "John" <-> "JHN" <-> "B43")
-  const canonicalIdx = resolveCanonicalBookIndex(norm);
+
+  // 3. Prefix match on name or alias
+  if (norm.length >= 2) {
+    for (const book of books) {
+      if (
+        normalizeLookupText(book.name).startsWith(norm) ||
+        book.aliases.some((a) => normalizeLookupText(a).startsWith(norm))
+      ) {
+        return book;
+      }
+    }
+  }
+
+  // 4. Canonical prefix match & 66-book canonical index fallback
+  const canonicalIdx = exactCanonicalIdx ?? resolveCanonicalBookIndex(norm, true);
   if (canonicalIdx !== null) {
     for (const book of books) {
       if (

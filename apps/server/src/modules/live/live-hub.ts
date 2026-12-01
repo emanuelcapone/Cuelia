@@ -83,9 +83,16 @@ function sanitizeLayout(raw: unknown): SlideLayoutConfig {
 function sanitizeLocalMediaUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  return /^\/api\/v1\/media\/[a-zA-Z0-9_-]+\/file\?workspaceId=[a-zA-Z0-9_-]+$/.test(trimmed)
-    ? trimmed
-    : null;
+  if (!trimmed.startsWith('/api/v1/media/')) return null;
+  try {
+    const parsed = new URL(trimmed, 'http://localhost');
+    if (parsed.origin !== 'http://localhost') return null;
+    if (!/^\/api\/v1\/media\/[^/]+\/file$/.test(parsed.pathname)) return null;
+    if (!parsed.searchParams.get('workspaceId')) return null;
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
 }
 
 function pickEnum<T extends string>(raw: unknown, allowed: readonly T[], fallback: T): T {
@@ -250,7 +257,7 @@ export function sanitizeScheduleItem(raw: unknown): ScheduleItem | null {
         ? {
             countdownConfig: {
               durationSeconds: 300,
-              label: title,
+              label: '',
               showOnMain: true,
               showOnStage: true,
               position: 'top-right' as const,
@@ -287,6 +294,7 @@ function createInitialState(workspaceId: string, logoTitle = 'Cuelia'): LiveStat
     showSubtitles: true,
     outputMode: 'normal',
     logoTitle,
+    logoImageUrl: null,
     stageMessage: '',
     updatedAt: new Date().toISOString(),
     updatedByName: '',
@@ -453,7 +461,16 @@ export class LiveHub {
                   style: cleanItem.countdownConfig.style ?? 'card',
                 },
               }
-            : {}),
+            : current.itemKind === 'countdown' && current.countdown?.active
+              ? {
+                  countdown: {
+                    ...current.countdown,
+                    active: false,
+                    running: false,
+                    targetIso: null,
+                  },
+                }
+              : {}),
           videoPlayback:
             cleanItem.kind === 'video'
               ? {
@@ -906,7 +923,16 @@ export class LiveHub {
         const nextState: LiveStateSnapshot = {
           ...createInitialState(input.workspaceId, input.logoTitle || current.logoTitle),
           activeTheme: current.activeTheme,
-          countdown: current.countdown,
+          logoImageUrl: current.logoImageUrl ?? null,
+          countdown:
+            current.itemKind === 'countdown' && current.countdown?.active
+              ? {
+                  ...current.countdown,
+                  active: false,
+                  running: false,
+                  targetIso: null,
+                }
+              : current.countdown,
           announcement: current.announcement,
           automation: current.automation
             ? {

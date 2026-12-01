@@ -592,6 +592,17 @@ export interface Messages {
   liveUploadingMedia: string;
   mediaSetAsLogoButton: string;
   mediaSetAsLogoFeedback: string;
+  mediaActiveLogoBadge: string;
+  mediaClearLogoButton: string;
+  mediaLogoClearedFeedback: string;
+  dropFilesHint: string;
+  liveClearLogoButton: string;
+  liveMoveUpItem: string;
+  liveMoveDownItem: string;
+  liveLibraryTabCountdown: string;
+  liveCountdownLaunchLive: string;
+  liveCountdownDragHint: string;
+  liveQuickBibleDragHint: string;
   liveCountdownPositionLabel: string;
   liveCountdownSizeLabel: string;
   liveCountdownFormatLabel: string;
@@ -1281,6 +1292,17 @@ export const messages: Record<Locale, Messages> = {
     liveUploadingMedia: 'Caricamento…',
     mediaSetAsLogoButton: 'Imposta come Logo',
     mediaSetAsLogoFeedback: 'Immagine impostata come Logo di proiezione.',
+    mediaActiveLogoBadge: 'Logo attivo',
+    mediaClearLogoButton: 'Rimuovi Logo',
+    mediaLogoClearedFeedback: 'Immagine Logo rimossa (verrà mostrato il testo predefinito).',
+    dropFilesHint: 'Trascina qui i file oppure clicca per selezionarli',
+    liveClearLogoButton: 'Rimuovi immagine Logo',
+    liveMoveUpItem: 'Sposta su',
+    liveMoveDownItem: 'Sposta giù',
+    liveLibraryTabCountdown: 'Countdown',
+    liveCountdownLaunchLive: 'Avvia Live',
+    liveCountdownDragHint: 'Trascina in scaletta',
+    liveQuickBibleDragHint: 'Trascina il passo nella scaletta o clicca Preview/Live',
     liveCountdownPositionLabel: 'Posizione',
     liveCountdownSizeLabel: 'Grandezza',
     liveCountdownFormatLabel: 'Formato',
@@ -1988,6 +2010,17 @@ export const messages: Record<Locale, Messages> = {
     liveUploadingMedia: 'Uploading…',
     mediaSetAsLogoButton: 'Set as Logo',
     mediaSetAsLogoFeedback: 'Image set as projection Logo.',
+    mediaActiveLogoBadge: 'Active Logo',
+    mediaClearLogoButton: 'Clear Logo',
+    mediaLogoClearedFeedback: 'Logo image cleared (default text will be shown).',
+    dropFilesHint: 'Drag and drop files here or click to browse',
+    liveClearLogoButton: 'Clear Logo image',
+    liveMoveUpItem: 'Move up',
+    liveMoveDownItem: 'Move down',
+    liveLibraryTabCountdown: 'Countdown',
+    liveCountdownLaunchLive: 'Go Live',
+    liveCountdownDragHint: 'Drag to schedule',
+    liveQuickBibleDragHint: 'Drag passage to schedule or click Preview/Live',
     liveCountdownPositionLabel: 'Position',
     liveCountdownSizeLabel: 'Size',
     liveCountdownFormatLabel: 'Format',

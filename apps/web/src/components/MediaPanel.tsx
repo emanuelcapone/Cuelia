@@ -7,10 +7,12 @@ import {
   type ImageFitMode,
   type LiveCommandAck,
   type LiveCommandPayload,
+  type LiveStateSnapshot,
   type MediaAsset,
   type Schedule,
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
+import { FileDropZone } from './FileDropZone';
 import { apiFetch } from '../lib/auth-api';
 import {
   deleteMediaAsset,
@@ -70,18 +72,23 @@ export function MediaPanel({
   const [tagsText, setTagsText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [activeLogoImageUrl, setActiveLogoImageUrl] = useState<string | null>(null);
 
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [mediaList, schRes] = await Promise.all([
+      const [mediaList, schRes, liveRes] = await Promise.all([
         listMediaAssets(workspaceId, searchQuery),
         listSchedules({ workspaceId, includeArchived: false }),
+        apiFetch<{ state: LiveStateSnapshot }>(
+          `/api/v1/live/state?workspaceId=${encodeURIComponent(workspaceId)}`,
+        ).catch(() => null),
       ]);
       setAssets(mediaList);
       setSchedules(schRes.schedules);
+      setActiveLogoImageUrl(liveRes?.data?.state?.logoImageUrl ?? null);
       setTargetScheduleId((prev) =>
         prev && schRes.schedules.some((s) => s.id === prev) ? prev : (schRes.schedules[0]?.id ?? ''),
       );
@@ -96,11 +103,65 @@ export function MediaPanel({
     void loadData();
   }, [loadData]);
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
+  useEffect(() => {
+    if (!socket) return;
+    function onLiveState(snapshot: LiveStateSnapshot) {
+      if (snapshot.workspaceId === workspaceId) {
+        setActiveLogoImageUrl(snapshot.logoImageUrl ?? null);
+      }
+    }
+    socket.on('live:state', onLiveState);
+    return () => {
+      socket.off('live:state', onLiveState);
+    };
+  }, [socket, workspaceId]);
+
+  async function uploadSingleFile(file: File, customTitle?: string) {
+    const dataBase64 = await readFileAsDataUrl(file);
+    const tags = tagsText
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    return uploadMediaAsset({
+      workspaceId,
+      title: (customTitle ?? '').trim() || file.name.replace(/\.[^.]+$/, ''),
+      fileName: file.name,
+      dataBase64,
+      fitMode,
+      tags,
+    });
+  }
+
+  function applySelectedFile(file: File | null) {
     setSelectedFile(file);
     if (file && !title.trim()) {
       setTitle(file.name.replace(/\.[^.]+$/, ''));
+    }
+  }
+
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    applySelectedFile(event.target.files?.[0] ?? null);
+  }
+
+  async function handleDroppedFiles(files: File[]) {
+    if (!canWrite || files.length === 0) return;
+    if (files.length === 1) {
+      applySelectedFile(files[0]!);
+      return;
+    }
+    setUploading(true);
+    setFeedback(null);
+    try {
+      const createdList: MediaAsset[] = [];
+      for (const file of files) {
+        createdList.push(await uploadSingleFile(file));
+      }
+      setAssets((prev) => [...createdList.reverse(), ...prev]);
+      setFeedback({ kind: 'ok', text: t.mediaUploadedFeedback });
+    } catch {
+      setFeedback({ kind: 'error', text: t.mediaUploadError });
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -110,19 +171,7 @@ export function MediaPanel({
     setUploading(true);
     setFeedback(null);
     try {
-      const dataBase64 = await readFileAsDataUrl(selectedFile);
-      const tags = tagsText
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean);
-      const created = await uploadMediaAsset({
-        workspaceId,
-        title: title.trim() || selectedFile.name.replace(/\.[^.]+$/, ''),
-        fileName: selectedFile.name,
-        dataBase64,
-        fitMode,
-        tags,
-      });
+      const created = await uploadSingleFile(selectedFile, title);
       setAssets((prev) => [created, ...prev]);
       setTitle('');
       setTagsText('');
@@ -206,17 +255,22 @@ export function MediaPanel({
 
   async function handleSetAsLogo(asset: MediaAsset) {
     if (!canControlLive) return;
+    const clearing = activeLogoImageUrl === asset.url;
     setFeedback(null);
     try {
-      await apiFetch('/api/v1/live/commands', {
+      const res = await apiFetch<{ state: LiveStateSnapshot }>('/api/v1/live/commands', {
         method: 'POST',
         body: JSON.stringify({
           workspaceId,
           action: 'set_logo_image',
-          logoImageUrl: asset.url,
+          logoImageUrl: clearing ? null : asset.url,
         }),
       });
-      setFeedback({ kind: 'ok', text: t.mediaSetAsLogoFeedback });
+      setActiveLogoImageUrl(res.data.state?.logoImageUrl ?? (clearing ? null : asset.url));
+      setFeedback({
+        kind: 'ok',
+        text: clearing ? t.mediaLogoClearedFeedback : t.mediaSetAsLogoFeedback,
+      });
     } catch {
       setFeedback({ kind: 'error', text: t.genericError });
     }
@@ -251,14 +305,25 @@ export function MediaPanel({
               <label htmlFor="media-file" className="block text-xs font-medium">
                 {t.mediaFileLabel}
               </label>
-              <input
-                id="media-file"
-                type="file"
-                required
-                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,application/pdf,.ppt,.pptx,.pps,.ppsx,.odp"
-                onChange={handleFileChange}
-                className="w-full text-xs"
-              />
+              <FileDropZone
+                hint={t.dropFilesHint}
+                disabled={uploading}
+                onFiles={(files) => void handleDroppedFiles(files)}
+                className="p-2"
+              >
+                <input
+                  id="media-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,application/pdf,.ppt,.pptx,.pps,.ppsx,.odp"
+                  onChange={handleFileChange}
+                  className="w-full text-xs"
+                />
+                {selectedFile && (
+                  <p className="mt-1 truncate text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                    {selectedFile.name}
+                  </p>
+                )}
+              </FileDropZone>
             </div>
 
             <div className="space-y-1 md:col-span-3">
@@ -369,12 +434,22 @@ export function MediaPanel({
             {assets.map((asset) => {
               const isVideo = asset.mimeType.startsWith('video/');
               const isPresentation = isPresentationMimeType(asset.mimeType);
+              const isActiveLogo = !isVideo && !isPresentation && activeLogoImageUrl === asset.url;
               return (
                 <article
                   key={asset.id}
-                  className="flex flex-col overflow-hidden rounded-md border border-slate-200 dark:border-slate-800"
+                  className={`flex flex-col overflow-hidden rounded-md border ${
+                    isActiveLogo
+                      ? 'border-sky-500 ring-1 ring-sky-500/40'
+                      : 'border-slate-200 dark:border-slate-800'
+                  }`}
                 >
-                  <div className="aspect-video w-full overflow-hidden bg-black">
+                  <div className="relative aspect-video w-full overflow-hidden bg-black">
+                    {isActiveLogo && (
+                      <span className="absolute top-2 left-2 z-10 rounded bg-sky-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow">
+                        ★ {t.mediaActiveLogoBadge}
+                      </span>
+                    )}
                     {isVideo ? (
                       <video
                         src={asset.url}
@@ -463,9 +538,15 @@ export function MediaPanel({
                         <button
                           type="button"
                           onClick={() => void handleSetAsLogo(asset)}
-                          className="rounded border border-sky-500/60 bg-sky-500/10 px-2.5 py-1 font-medium text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                          className={`rounded border px-2.5 py-1 font-medium ${
+                            activeLogoImageUrl === asset.url
+                              ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-300'
+                              : 'border-sky-500/60 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300'
+                          }`}
                         >
-                          {t.mediaSetAsLogoButton}
+                          {activeLogoImageUrl === asset.url
+                            ? t.mediaClearLogoButton
+                            : t.mediaSetAsLogoButton}
                         </button>
                       )}
                       {canWrite && (

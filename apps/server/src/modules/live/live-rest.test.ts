@@ -2,7 +2,9 @@ import { afterEach, expect, it } from 'vitest';
 import { io, type Socket } from 'socket.io-client';
 import {
   DEFAULT_SLIDE_LAYOUT,
+  biblePassageToScheduleItem,
   countdownToScheduleItem,
+  songToScheduleItem,
   type LiveCommandAction,
   type LiveCommandAck,
   type LiveStateSnapshot,
@@ -405,4 +407,138 @@ it('projects countdown schedule items on go_live and imports full-format Bibles 
   const clearedRes = await command({ action: 'clear_live' });
   expect(clearedRes.statusCode).toBe(200);
   expect(clearedRes.json().state.logoImageUrl).toBe('/api/v1/media/asset_1/file?workspaceId=ws_1');
+
+  // Bible lookup: John vs Job disambiguation (e.g. abbrev "jo" for John alongside "job" for Job)
+  const jobJohnBibleRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/bible/translations/import',
+    headers,
+    payload: {
+      format: 'json',
+      code: 'KJV',
+      name: 'King James Version',
+      language: 'en',
+      content: JSON.stringify([
+        {
+          abbrev: 'job',
+          name: 'Job',
+          chapters: [['There was a man in the land of Uz, whose name was Job.']],
+        },
+        {
+          abbrev: 'jo',
+          name: 'John',
+          chapters: {
+            '1': { '1': 'In the beginning was the Word.' },
+            '2': { '1': 'And the third day there was a marriage in Cana.' },
+            '3': { '16': 'For God so loved the world.' },
+          },
+        },
+      ]),
+    },
+  });
+  expect(jobJohnBibleRes.statusCode).toBe(201);
+  const kjvId = (jobJohnBibleRes.json().translation as { id: string }).id;
+
+  const johnRes = await app.inject({
+    method: 'GET',
+    url: `/api/v1/bible/translations/${encodeURIComponent(kjvId)}/passage?ref=${encodeURIComponent('John 3:16')}`,
+    headers,
+  });
+  expect(johnRes.statusCode).toBe(200);
+  expect(johnRes.json().passage.bookName).toBe('John');
+
+  const joRes = await app.inject({
+    method: 'GET',
+    url: `/api/v1/bible/translations/${encodeURIComponent(kjvId)}/passage?ref=${encodeURIComponent('Jo 3:16')}`,
+    headers,
+  });
+  expect(joRes.statusCode).toBe(200);
+  expect(joRes.json().passage.bookName).toBe('John');
+
+  const gioKjvRes = await app.inject({
+    method: 'GET',
+    url: `/api/v1/bible/translations/${encodeURIComponent(kjvId)}/passage?ref=${encodeURIComponent('Giovanni 3:16')}`,
+    headers,
+  });
+  expect(gioKjvRes.statusCode).toBe(200);
+  expect(gioKjvRes.json().passage.bookName).toBe('John');
+
+  const jobRes = await app.inject({
+    method: 'GET',
+    url: `/api/v1/bible/translations/${encodeURIComponent(kjvId)}/passage?ref=${encodeURIComponent('Job 1:1')}`,
+    headers,
+  });
+  expect(jobRes.statusCode).toBe(200);
+  expect(jobRes.json().passage.bookName).toBe('Job');
+
+  const kjvBooksRes = await app.inject({
+    method: 'GET',
+    url: `/api/v1/bible/translations/${encodeURIComponent(kjvId)}/books`,
+    headers,
+  });
+  expect(kjvBooksRes.statusCode).toBe(200);
+  const johnSummary = kjvBooksRes
+    .json()
+    .books.find((b: { name: string }) => b.name === 'John');
+  expect(johnSummary.aliases).toContain('giovanni');
+
+  // Multi-translation passage formatting
+  const multiPassageItem = biblePassageToScheduleItem(gioKjvRes.json().passage, {
+    secondaryPassages: [
+      {
+        ...gioKjvRes.json().passage,
+        translationId: 'tr_it',
+        translationCode: 'NR06',
+        translationName: 'Nuova Riveduta 2006',
+        verses: [{ bookId: 'JO', bookName: 'Giovanni', chapter: 3, verse: 16, text: 'Poiché Dio ha tanto amato il mondo.' }],
+      },
+      {
+        ...gioKjvRes.json().passage,
+        translationId: 'tr_es',
+        translationCode: 'RVR',
+        translationName: 'Reina-Valera',
+        verses: [{ bookId: 'JN', bookName: 'Juan', chapter: 3, verse: 16, text: 'Porque de tal manera amó Dios al mundo.' }],
+      },
+    ],
+  });
+  expect(multiPassageItem.customSecondaryBody).toContain('[NR06] 16 Poiché Dio ha tanto amato il mondo.');
+  expect(multiPassageItem.customSecondaryBody).toContain('[RVR] 16 Porque de tal manera amó Dios al mundo.');
+
+  // Per-song style, theme, and background video persistence + ScheduleItem propagation
+  const styledSongRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/songs',
+    headers,
+    payload: {
+      title: 'Canto con Sfondo',
+      themeId: 'thm_custom_1',
+      backgroundVideoId: 'med_vid_1',
+      backgroundVideoUrl: '/api/v1/media/med_vid_1/file?workspaceId=ws_1',
+      layout: {
+        maxLinesPerSlide: 2,
+        splitOnBlankLine: true,
+        showSectionLabel: true,
+        textAlign: 'left',
+        fontSize: 'xl',
+        uppercase: true,
+      },
+      sections: [{ type: 'chorus', label: 'Coro', lyrics: 'Alleluia\nSignore' }],
+    },
+  });
+  expect(styledSongRes.statusCode).toBe(201);
+  const createdSong = styledSongRes.json().song;
+  expect(createdSong.themeId).toBe('thm_custom_1');
+  expect(createdSong.backgroundVideoId).toBe('med_vid_1');
+  expect(createdSong.backgroundVideoUrl).toBe('/api/v1/media/med_vid_1/file?workspaceId=ws_1');
+  expect(createdSong.layout).toMatchObject({
+    maxLinesPerSlide: 2,
+    showSectionLabel: true,
+    textAlign: 'left',
+    fontSize: 'xl',
+    uppercase: true,
+  });
+  const quickStyledItem = songToScheduleItem(createdSong);
+  expect(quickStyledItem.themeId).toBe('thm_custom_1');
+  expect(quickStyledItem.backgroundVideoUrl).toBe('/api/v1/media/med_vid_1/file?workspaceId=ws_1');
+  expect(quickStyledItem.layout.uppercase).toBe(true);
 });

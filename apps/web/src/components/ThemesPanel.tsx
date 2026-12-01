@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   DEFAULT_MAIN_THEME_STYLE,
   DEFAULT_STAGE_THEME_STYLE,
@@ -9,6 +9,7 @@ import {
   THEME_LETTER_SPACINGS,
   THEME_PRESETS,
   THEME_VERTICAL_ALIGNS,
+  isPresentationMimeType,
   isVideoMimeType,
   type Locale,
   type MediaAsset,
@@ -23,7 +24,8 @@ import {
   type ThemeVerticalAlign,
 } from '../../../../packages/contracts/src/index';
 import type { Messages } from '../i18n';
-import { listMediaAssets } from '../lib/media-api';
+import { listMediaAssets, uploadMediaAsset } from '../lib/media-api';
+import { FileDropZone } from './FileDropZone';
 import {
   createTheme,
   deleteTheme,
@@ -196,26 +198,65 @@ function OutputStyleEditor({
   heading,
   style,
   mediaAssets,
+  workspaceId,
   disabled,
   t,
+  onMediaUploaded,
   onChange,
 }: {
   prefix: 'main' | 'stage';
   heading: string;
   style: ThemeOutputStyle;
   mediaAssets: MediaAsset[];
+  workspaceId: string;
   disabled: boolean;
   t: Messages;
+  onMediaUploaded: (asset: MediaAsset) => void;
   onChange: (patch: Partial<ThemeOutputStyle>) => void;
 }) {
+  const [uploadingAsset, setUploadingAsset] = useState(false);
+
   const imageAssets = useMemo(
-    () => mediaAssets.filter((asset) => !isVideoMimeType(asset.mimeType)),
+    () =>
+      mediaAssets.filter(
+        (asset) => !isVideoMimeType(asset.mimeType) && !isPresentationMimeType(asset.mimeType),
+      ),
     [mediaAssets],
   );
   const videoAssets = useMemo(
     () => mediaAssets.filter((asset) => isVideoMimeType(asset.mimeType)),
     [mediaAssets],
   );
+
+  async function handleBackgroundUpload(files: File[], kind: 'image' | 'video') {
+    const file = files[0];
+    if (!file || disabled) return;
+    setUploadingAsset(true);
+    try {
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('FILE_READ_ERROR'));
+        reader.readAsDataURL(file);
+      });
+      const created = await uploadMediaAsset({
+        workspaceId,
+        title: file.name.replace(/\.[^.]+$/, '') || file.name,
+        fileName: file.name,
+        dataBase64,
+        fitMode: 'cover',
+        tags: [],
+      });
+      onMediaUploaded(created);
+      onChange({
+        backgroundType: kind,
+        backgroundImageId: created.id,
+        backgroundImageUrl: created.url,
+      });
+    } finally {
+      setUploadingAsset(false);
+    }
+  }
 
   return (
     <fieldset
@@ -359,6 +400,31 @@ function OutputStyleEditor({
                   </option>
                 ))}
               </select>
+              {!disabled && (
+                <FileDropZone
+                  hint={t.dropFilesHint}
+                  disabled={uploadingAsset}
+                  onFiles={(files) => void handleBackgroundUpload(files, 'image')}
+                  className="mt-1.5 p-2"
+                >
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800">
+                    <span>
+                      {uploadingAsset ? t.liveUploadingMedia : t.themeQuickUploadImageLabel}
+                    </span>
+                    <input
+                      type="file"
+                      disabled={uploadingAsset}
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                        const files = Array.from(e.target.files ?? []);
+                        e.target.value = '';
+                        void handleBackgroundUpload(files, 'image');
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                </FileDropZone>
+              )}
             </div>
             <div className="space-y-1 sm:col-span-2">
               <label htmlFor={`${prefix}-overlay`} className="block text-xs font-medium">
@@ -397,6 +463,31 @@ function OutputStyleEditor({
                   </option>
                 ))}
               </select>
+              {!disabled && (
+                <FileDropZone
+                  hint={t.dropFilesHint}
+                  disabled={uploadingAsset}
+                  onFiles={(files) => void handleBackgroundUpload(files, 'video')}
+                  className="mt-1.5 p-2"
+                >
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800">
+                    <span>
+                      {uploadingAsset ? t.liveUploadingMedia : t.themeQuickUploadVideoLabel}
+                    </span>
+                    <input
+                      type="file"
+                      disabled={uploadingAsset}
+                      accept="video/mp4,video/webm"
+                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                        const files = Array.from(e.target.files ?? []);
+                        e.target.value = '';
+                        void handleBackgroundUpload(files, 'video');
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                </FileDropZone>
+              )}
             </div>
             <div className="space-y-1 sm:col-span-2">
               <label htmlFor={`${prefix}-overlay-video`} className="block text-xs font-medium">
@@ -942,8 +1033,10 @@ export function ThemesPanel({ t, workspaceId, canWrite }: ThemesPanelProps) {
                   heading={t.themeMainOutputHeading}
                   style={draft.mainStyle}
                   mediaAssets={mediaAssets}
+                  workspaceId={workspaceId}
                   disabled={!canWrite}
                   t={t}
+                  onMediaUploaded={(asset) => setMediaAssets((prev) => [asset, ...prev])}
                   onChange={(patch) =>
                     setDraft({ ...draft, mainStyle: { ...draft.mainStyle, ...patch } })
                   }
@@ -953,8 +1046,10 @@ export function ThemesPanel({ t, workspaceId, canWrite }: ThemesPanelProps) {
                   heading={t.themeStageOutputHeading}
                   style={draft.stageStyle}
                   mediaAssets={mediaAssets}
+                  workspaceId={workspaceId}
                   disabled={!canWrite}
                   t={t}
+                  onMediaUploaded={(asset) => setMediaAssets((prev) => [asset, ...prev])}
                   onChange={(patch) =>
                     setDraft({ ...draft, stageStyle: { ...draft.stageStyle, ...patch } })
                   }

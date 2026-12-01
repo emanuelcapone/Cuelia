@@ -9,6 +9,7 @@ import type { AuthService } from '../auth/auth-service.js';
 import { createAuthGuards } from '../auth/auth-plugin.js';
 import {
   findBookByQuery,
+  getCanonicalAliasesForBook,
   normalizeLookupText,
   parseBibleImport,
   parseBibleReference,
@@ -63,7 +64,7 @@ export async function registerBiblePlugin(
       const books: BibleBookSummary[] = translation.books.map((b) => ({
         id: b.id,
         name: b.name,
-        aliases: b.aliases,
+        aliases: getCanonicalAliasesForBook(b),
         chapters: Object.keys(b.chapters)
           .map((n) => Number.parseInt(n, 10))
           .filter((n) => Number.isFinite(n))

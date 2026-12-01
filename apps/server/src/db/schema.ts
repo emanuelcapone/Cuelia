@@ -12,6 +12,7 @@ import type {
   ImageFitMode,
   LiveStateSnapshot,
   ScheduleItem,
+  SlideLayoutConfig,
   SongSection,
   ThemeOutputStyle,
 } from '../../../../packages/contracts/src/index.js';
@@ -148,6 +149,10 @@ export const song = pgTable(
     tags: jsonb('tags').$type<string[]>().notNull().default([]),
     sections: jsonb('sections').$type<SongSection[]>().notNull().default([]),
     defaultOrder: jsonb('default_order').$type<string[]>().notNull().default([]),
+    themeId: text('theme_id'),
+    backgroundVideoId: text('background_video_id'),
+    backgroundVideoUrl: text('background_video_url'),
+    layout: jsonb('layout').$type<SlideLayoutConfig>(),
     searchText: text('search_text').notNull().default(''),
     archived: boolean('archived').notNull().default(false),
     version: integer('version').notNull().default(1),

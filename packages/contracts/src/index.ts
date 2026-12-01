@@ -260,6 +260,10 @@ export interface Song {
   tags: string[];
   sections: SongSection[];
   defaultOrder: string[];
+  themeId?: string | null;
+  backgroundVideoId?: string | null;
+  backgroundVideoUrl?: string | null;
+  layout?: SlideLayoutConfig;
   archived: boolean;
   version: number;
   createdAt: string;
@@ -277,6 +281,10 @@ export interface SongInput {
   tags?: string[];
   sections: SongSection[];
   defaultOrder?: string[];
+  themeId?: string | null;
+  backgroundVideoId?: string | null;
+  backgroundVideoUrl?: string | null;
+  layout?: SlideLayoutConfig;
 }
 
 export type SongImportFormat = 'auto' | 'openlyrics_xml' | 'chordpro' | 'json';
@@ -1053,6 +1061,35 @@ export function countdownToScheduleItem(input: {
   };
 }
 
+export function songToScheduleItem(
+  song: Song,
+  options: { itemId?: string } = {},
+): ScheduleItem {
+  const sections = song.sections.map((section) => ({ ...section }));
+  const order =
+    song.defaultOrder.length > 0 ? [...song.defaultOrder] : sections.map((s) => s.id);
+  return {
+    id: options.itemId ?? `song_${song.id}`,
+    kind: 'song',
+    title: song.title,
+    subtitle: [song.author, song.musicalKey].filter(Boolean).join(' · '),
+    notes: song.notes,
+    songId: song.id,
+    songSnapshot: {
+      author: song.author,
+      language: song.language,
+      musicalKey: song.musicalKey,
+      sections,
+      order,
+    },
+    customBody: '',
+    layout: song.layout ? { ...DEFAULT_SLIDE_LAYOUT, ...song.layout } : { ...DEFAULT_SLIDE_LAYOUT },
+    themeId: song.themeId ?? null,
+    backgroundVideoId: song.backgroundVideoId ?? null,
+    backgroundVideoUrl: song.backgroundVideoUrl ?? null,
+  };
+}
+
 export function biblePassageToScheduleItem(
   passage: BiblePassageResult,
   options: {
@@ -1060,18 +1097,28 @@ export function biblePassageToScheduleItem(
     showVerseNumbers?: boolean;
     itemId?: string;
     secondaryPassage?: BiblePassageResult | null;
+    secondaryPassages?: BiblePassageResult[];
   } = {},
 ): ScheduleItem {
   const perSlide = Math.max(1, Math.min(6, Math.floor(options.versesPerSlide ?? 2)));
   const showNumbers = options.showVerseNumbers ?? true;
+  const secondaryList = (
+    options.secondaryPassages && options.secondaryPassages.length > 0
+      ? options.secondaryPassages
+      : options.secondaryPassage
+        ? [options.secondaryPassage]
+        : []
+  ).filter((p): p is BiblePassageResult => Boolean(p && p.translationId !== passage.translationId));
+
   const groups: string[] = [];
   const secondaryGroups: string[] = [];
-  const secondaryByVerse = new Map<number, string>();
-  if (options.secondaryPassage) {
-    for (const v of options.secondaryPassage.verses) {
-      secondaryByVerse.set(v.verse, v.text);
+  const secondaryMaps = secondaryList.map((sec) => {
+    const map = new Map<number, string>();
+    for (const v of sec.verses) {
+      map.set(v.verse, v.text);
     }
-  }
+    return { code: sec.translationCode, name: sec.translationName, map };
+  });
 
   for (let i = 0; i < passage.verses.length; i += perSlide) {
     const slice = passage.verses.slice(i, i + perSlide);
@@ -1080,23 +1127,29 @@ export function biblePassageToScheduleItem(
       .join('\n');
     if (block) groups.push(block);
 
-    if (options.secondaryPassage) {
-      const secBlock = slice
-        .map((v) => {
-          const secText = secondaryByVerse.get(v.verse);
-          if (!secText) return '';
-          return showNumbers ? `${v.verse} ${secText}` : secText;
+    if (secondaryMaps.length > 0) {
+      const blocksForSlide = secondaryMaps
+        .map((sec) => {
+          const textLines = slice
+            .map((v) => {
+              const secText = sec.map.get(v.verse);
+              if (!secText) return '';
+              return showNumbers ? `${v.verse} ${secText}` : secText;
+            })
+            .filter(Boolean)
+            .join('\n');
+          if (!textLines) return '';
+          return secondaryMaps.length > 1 ? `[${sec.code}] ${textLines}` : textLines;
         })
-        .filter(Boolean)
-        .join('\n');
-      secondaryGroups.push(secBlock);
+        .filter(Boolean);
+      secondaryGroups.push(blocksForSlide.join('\n'));
     }
   }
 
   const hasSecondary = secondaryGroups.some((g) => g.length > 0);
   const subtitleCode =
-    hasSecondary && options.secondaryPassage
-      ? `${passage.translationCode} + ${options.secondaryPassage.translationCode}`
+    hasSecondary && secondaryMaps.length > 0
+      ? [passage.translationCode, ...secondaryMaps.map((s) => s.code)].join(' + ')
       : passage.translationCode;
 
   return {
@@ -1105,8 +1158,8 @@ export function biblePassageToScheduleItem(
     title: passage.reference,
     subtitle: `${passage.reference} (${subtitleCode})`,
     notes:
-      hasSecondary && options.secondaryPassage
-        ? `${passage.translationName} / ${options.secondaryPassage.translationName}`
+      hasSecondary && secondaryMaps.length > 0
+        ? [passage.translationName, ...secondaryMaps.map((s) => s.name)].join(' / ')
         : passage.translationName,
     songId: null,
     songSnapshot: null,

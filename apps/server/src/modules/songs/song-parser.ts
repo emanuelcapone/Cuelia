@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
+  DEFAULT_SLIDE_LAYOUT,
   isSongSectionType,
+  type SlideLayoutConfig,
   type SongImportFormat,
   type SongInput,
   type SongSection,
@@ -18,6 +20,10 @@ export interface ValidatedSongData {
   tags: string[];
   sections: SongSection[];
   defaultOrder: string[];
+  themeId: string | null;
+  backgroundVideoId: string | null;
+  backgroundVideoUrl: string | null;
+  layout: SlideLayoutConfig;
   searchText: string;
 }
 
@@ -160,6 +166,65 @@ export function validateSongInput(raw: unknown):
   }
 
   const searchText = buildSongSearchText({ title, author, tags, sections });
+  const themeId =
+    typeof body.themeId === 'string' && body.themeId.trim().length > 0
+      ? cleanText(body.themeId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
+      : null;
+  const backgroundVideoId =
+    typeof body.backgroundVideoId === 'string' && body.backgroundVideoId.trim().length > 0
+      ? cleanText(body.backgroundVideoId, 64).replace(/[^a-zA-Z0-9_-]/g, '') || null
+      : null;
+  let backgroundVideoUrl: string | null = null;
+  if (typeof body.backgroundVideoUrl === 'string') {
+    const trimmedUrl = body.backgroundVideoUrl.trim();
+    if (trimmedUrl.startsWith('/api/v1/media/')) {
+      try {
+        const parsedUrl = new URL(trimmedUrl, 'http://localhost');
+        if (
+          parsedUrl.origin === 'http://localhost' &&
+          /^\/api\/v1\/media\/[^/]+\/file$/.test(parsedUrl.pathname) &&
+          parsedUrl.searchParams.get('workspaceId')
+        ) {
+          backgroundVideoUrl = `${parsedUrl.pathname}${parsedUrl.search}`;
+        }
+      } catch {
+        backgroundVideoUrl = null;
+      }
+    }
+  }
+  const rawLayout =
+    body.layout && typeof body.layout === 'object' ? (body.layout as Record<string, unknown>) : {};
+  const layout: SlideLayoutConfig = {
+    maxLinesPerSlide:
+      typeof rawLayout.maxLinesPerSlide === 'number' && Number.isFinite(rawLayout.maxLinesPerSlide)
+        ? Math.max(1, Math.min(12, Math.floor(rawLayout.maxLinesPerSlide)))
+        : DEFAULT_SLIDE_LAYOUT.maxLinesPerSlide,
+    splitOnBlankLine:
+      typeof rawLayout.splitOnBlankLine === 'boolean'
+        ? rawLayout.splitOnBlankLine
+        : DEFAULT_SLIDE_LAYOUT.splitOnBlankLine,
+    showSectionLabel:
+      typeof rawLayout.showSectionLabel === 'boolean'
+        ? rawLayout.showSectionLabel
+        : DEFAULT_SLIDE_LAYOUT.showSectionLabel,
+    textAlign:
+      rawLayout.textAlign === 'left' ||
+      rawLayout.textAlign === 'center' ||
+      rawLayout.textAlign === 'right'
+        ? rawLayout.textAlign
+        : DEFAULT_SLIDE_LAYOUT.textAlign,
+    fontSize:
+      rawLayout.fontSize === 'sm' ||
+      rawLayout.fontSize === 'md' ||
+      rawLayout.fontSize === 'lg' ||
+      rawLayout.fontSize === 'xl'
+        ? rawLayout.fontSize
+        : DEFAULT_SLIDE_LAYOUT.fontSize,
+    uppercase:
+      typeof rawLayout.uppercase === 'boolean'
+        ? rawLayout.uppercase
+        : DEFAULT_SLIDE_LAYOUT.uppercase,
+  };
 
   return {
     ok: true,
@@ -174,6 +239,10 @@ export function validateSongInput(raw: unknown):
       tags,
       sections,
       defaultOrder,
+      themeId,
+      backgroundVideoId,
+      backgroundVideoUrl,
+      layout,
       searchText,
     },
   };

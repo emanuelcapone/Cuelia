@@ -72,6 +72,7 @@ export async function registerBackupPlugin(
           tags: s.tags,
           sections: s.sections,
           defaultOrder: s.defaultOrder,
+          layout: s.layout,
         })),
         schedules: schedules.map((sch) => ({
           title: sch.title,
@@ -92,14 +93,19 @@ export async function registerBackupPlugin(
             ...th.mainStyle,
             backgroundImageId: null,
             backgroundImageUrl: null,
-            backgroundType: th.mainStyle.backgroundType === 'image' ? 'solid' : th.mainStyle.backgroundType,
+            backgroundType:
+              th.mainStyle.backgroundType === 'image' || th.mainStyle.backgroundType === 'video'
+                ? 'solid'
+                : th.mainStyle.backgroundType,
           },
           stageStyle: {
             ...th.stageStyle,
             backgroundImageId: null,
             backgroundImageUrl: null,
             backgroundType:
-              th.stageStyle.backgroundType === 'image' ? 'solid' : th.stageStyle.backgroundType,
+              th.stageStyle.backgroundType === 'image' || th.stageStyle.backgroundType === 'video'
+                ? 'solid'
+                : th.stageStyle.backgroundType,
           },
         })),
       };

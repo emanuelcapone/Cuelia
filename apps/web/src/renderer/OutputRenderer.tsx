@@ -950,12 +950,12 @@ export function OutputRenderer({
                     <p
                       data-testid="main-secondary-subtitle"
                       style={{
-                        fontSize: `clamp(1.2rem, 2.6vw, ${(computedFontRem * 0.62).toFixed(2)}rem)`,
+                        fontSize: `clamp(1.05rem, 2.2vw, ${(computedFontRem * 0.56).toFixed(2)}rem)`,
                         lineHeight: mainStyle.lineHeight,
                         color: mainStyle.accentColor,
                         textShadow: mainStyle.textShadow ? '0 2px 12px rgba(0,0,0,0.85)' : 'none',
                       }}
-                      className="whitespace-pre-line italic opacity-95"
+                      className="mt-3 whitespace-pre-line font-normal opacity-95"
                     >
                       {currentSlide.secondaryText}
                     </p>

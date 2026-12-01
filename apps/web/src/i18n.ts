@@ -603,6 +603,11 @@ export interface Messages {
   liveCountdownLaunchLive: string;
   liveCountdownDragHint: string;
   liveQuickBibleDragHint: string;
+  bibleExtraTranslationsLabel: string;
+  songStyleHeading: string;
+  songStyleDescription: string;
+  themeQuickUploadVideoLabel: string;
+  themeQuickUploadImageLabel: string;
   liveCountdownPositionLabel: string;
   liveCountdownSizeLabel: string;
   liveCountdownFormatLabel: string;
@@ -1303,6 +1308,11 @@ export const messages: Record<Locale, Messages> = {
     liveCountdownLaunchLive: 'Avvia Live',
     liveCountdownDragHint: 'Trascina in scaletta',
     liveQuickBibleDragHint: 'Trascina il passo nella scaletta o clicca Preview/Live',
+    bibleExtraTranslationsLabel: 'Traduzioni sotto il testo',
+    songStyleHeading: 'Stile e video di sfondo della canzone',
+    songStyleDescription: 'Tema, video di sfondo e formattazione salvati su questa canzone.',
+    themeQuickUploadVideoLabel: '+ Carica video sfondo',
+    themeQuickUploadImageLabel: '+ Carica immagine sfondo',
     liveCountdownPositionLabel: 'Posizione',
     liveCountdownSizeLabel: 'Grandezza',
     liveCountdownFormatLabel: 'Formato',
@@ -2021,6 +2031,11 @@ export const messages: Record<Locale, Messages> = {
     liveCountdownLaunchLive: 'Go Live',
     liveCountdownDragHint: 'Drag to schedule',
     liveQuickBibleDragHint: 'Drag passage to schedule or click Preview/Live',
+    bibleExtraTranslationsLabel: 'Translations below text',
+    songStyleHeading: 'Song style & background video',
+    songStyleDescription: 'Theme, background video, and slide formatting saved on this song.',
+    themeQuickUploadVideoLabel: '+ Upload background video',
+    themeQuickUploadImageLabel: '+ Upload background image',
     liveCountdownPositionLabel: 'Position',
     liveCountdownSizeLabel: 'Size',
     liveCountdownFormatLabel: 'Format',

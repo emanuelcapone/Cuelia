@@ -6,6 +6,7 @@ import {
   isPdfMimeType,
   isVideoMimeType,
   mediaAssetToScheduleItem,
+  songToScheduleItem,
   translateWorshipText,
   type ImageFitMode,
   type MediaAsset,
@@ -89,26 +90,7 @@ function scheduleToDraft(schedule: Schedule): ScheduleDraft {
 }
 
 function createSongScheduleItem(song: Song): ScheduleItem {
-  const sections = song.sections.map((section) => ({ ...section }));
-  const order =
-    song.defaultOrder.length > 0 ? [...song.defaultOrder] : sections.map((s) => s.id);
-  return {
-    id: makeItemId(),
-    kind: 'song',
-    title: song.title,
-    subtitle: [song.author, song.musicalKey].filter(Boolean).join(' · '),
-    notes: song.notes,
-    songId: song.id,
-    songSnapshot: {
-      author: song.author,
-      language: song.language,
-      musicalKey: song.musicalKey,
-      sections,
-      order,
-    },
-    customBody: '',
-    layout: { ...DEFAULT_SLIDE_LAYOUT },
-  };
+  return songToScheduleItem(song, { itemId: makeItemId() });
 }
 
 function createCustomScheduleItem(kind: 'custom_text' | 'bible', t: Messages): ScheduleItem {

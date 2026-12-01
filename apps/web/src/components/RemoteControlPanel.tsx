@@ -471,9 +471,18 @@ export function RemoteControlPanel({
                   ) : liveMode === 'clear' ? (
                     <p className="text-sm font-medium text-slate-400">{t.liveModes.clear}</p>
                   ) : liveMode === 'logo' ? (
-                    <p className="text-2xl font-semibold tracking-tight">
-                      {liveState?.logoTitle || workspaceName}
-                    </p>
+                    liveState?.logoImageUrl ? (
+                      <img
+                        src={liveState.logoImageUrl}
+                        alt={liveState.logoTitle || workspaceName}
+                        referrerPolicy="no-referrer"
+                        className="max-h-40 max-w-[80%] object-contain drop-shadow"
+                      />
+                    ) : (
+                      <p className="text-2xl font-semibold tracking-tight">
+                        {liveState?.logoTitle || workspaceName}
+                      </p>
+                    )
                   ) : currentLiveSlide ? (
                     <p className="whitespace-pre-line text-xl font-semibold leading-snug sm:text-2xl">
                       {currentLiveSlide.text}

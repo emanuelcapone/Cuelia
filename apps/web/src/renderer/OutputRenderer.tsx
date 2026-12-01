@@ -603,20 +603,22 @@ export function OutputRenderer({
               {currentSlide.sectionLabel}
             </p>
           )}
-          {state?.itemKind === 'countdown' && stageCountdown.active ? (
-            <div className="flex flex-col items-center justify-center gap-2">
-              {stageCountdown.label && (
-                <p className="text-lg font-semibold uppercase tracking-widest opacity-80">
-                  {stageCountdown.label}
+          {state?.itemKind === 'countdown' ? (
+            stageCountdown.active ? (
+              <div className="flex flex-col items-center justify-center gap-2">
+                {stageCountdown.label && (
+                  <p className="text-lg font-semibold uppercase tracking-widest opacity-80">
+                    {stageCountdown.label}
+                  </p>
+                )}
+                <p
+                  style={{ color: stageCountdown.expired ? '#f87171' : stageStyle.accentColor }}
+                  className="font-mono text-6xl font-bold tabular-nums sm:text-7xl"
+                >
+                  {stageCountdown.formatted}
                 </p>
-              )}
-              <p
-                style={{ color: stageCountdown.expired ? '#f87171' : stageStyle.accentColor }}
-                className="font-mono text-6xl font-bold tabular-nums sm:text-7xl"
-              >
-                {stageCountdown.formatted}
-              </p>
-            </div>
+              </div>
+            ) : null
           ) : currentSlide?.imageUrl ? (
             <div className="flex max-h-[48vh] w-full items-center justify-center">
               <img
@@ -919,7 +921,7 @@ export function OutputRenderer({
               className={`h-full w-full ${IMAGE_FIT_CLASSES[currentSlide.imageFit ?? 'contain']}`}
             />
           </div>
-        ) : state?.itemKind === 'countdown' && state?.countdown?.active ? null : (
+        ) : state?.itemKind === 'countdown' ? null : (
           <>
             <div
               className="min-h-[1.5rem] text-sm font-medium"

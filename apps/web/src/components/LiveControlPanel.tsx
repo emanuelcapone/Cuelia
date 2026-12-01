@@ -158,7 +158,7 @@ export function LiveControlPanel({
   const [selectedBibleBook, setSelectedBibleBook] = useState<BibleBookSummary | null>(null);
   const [bibleLoading, setBibleLoading] = useState<boolean>(false);
   const [lastBibleItem, setLastBibleItem] = useState<ScheduleItem | null>(null);
-  const [libraryTab, setLibraryTab] = useState<'songs' | 'bible' | 'media' | 'countdown'>('songs');
+  const [libraryTab, setLibraryTab] = useState<'songs' | 'bible' | 'media'>('songs');
   const [scheduleDragActive, setScheduleDragActive] = useState<boolean>(false);
   const [scheduleDropIndex, setScheduleDropIndex] = useState<number | null>(null);
   const [mediaQuery, setMediaQuery] = useState('');
@@ -1516,7 +1516,6 @@ export function LiveControlPanel({
                   ['songs', t.liveLibraryTabSongs],
                   ['bible', t.liveLibraryTabBible],
                   ['media', t.liveLibraryTabImages],
-                  ['countdown', t.liveLibraryTabCountdown],
                 ] as const
               ).map(([tabId, label]) => {
                 const active = libraryTab === tabId;
@@ -2056,156 +2055,6 @@ export function LiveControlPanel({
                 )}
               </div>
             )}
-
-            {libraryTab === 'countdown' && (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center gap-1 text-xs">
-                  {[1, 3, 5, 10, 15].map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => setCountdownMinutes(mins)}
-                      className={`rounded border px-2 py-1 font-medium tabular-nums ${
-                        countdownMinutes === mins
-                          ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                          : 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {mins}m
-                    </button>
-                  ))}
-                  <input
-                    type="number"
-                    min={1}
-                    max={180}
-                    aria-label={t.liveCountdownDurationLabel}
-                    value={countdownMinutes}
-                    onChange={(e) =>
-                      setCountdownMinutes(Math.min(180, Math.max(1, Number(e.target.value) || 1)))
-                    }
-                    className="ml-auto w-14 rounded border border-slate-300 bg-transparent px-1.5 py-1 text-xs tabular-nums dark:border-slate-700"
-                  />
-                </div>
-                <input
-                  type="text"
-                  maxLength={80}
-                  aria-label={t.liveCountdownLabelPlaceholder}
-                  placeholder={t.liveCountdownLabelPlaceholder}
-                  value={countdownLabel}
-                  onChange={(e) => setCountdownLabel(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-slate-700"
-                />
-                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  <select
-                    aria-label={t.liveCountdownPositionLabel}
-                    value={countdownPosition}
-                    onChange={(e) => setCountdownPosition(e.target.value as CountdownPosition)}
-                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
-                  >
-                    {COUNTDOWN_POSITIONS.map((pos) => (
-                      <option key={pos} value={pos}>
-                        {t.liveCountdownPositions[pos]}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label={t.liveCountdownSizeLabel}
-                    value={countdownSize}
-                    onChange={(e) => setCountdownSize(e.target.value as CountdownSize)}
-                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
-                  >
-                    {COUNTDOWN_SIZES.map((sz) => (
-                      <option key={sz} value={sz}>
-                        {t.liveCountdownSizes[sz]}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label={t.liveCountdownFormatLabel}
-                    value={countdownFormat}
-                    onChange={(e) => setCountdownFormat(e.target.value as CountdownFormat)}
-                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
-                  >
-                    {COUNTDOWN_FORMATS.map((fmt) => (
-                      <option key={fmt} value={fmt}>
-                        {t.liveCountdownFormats[fmt]}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label={t.liveCountdownStyleLabel}
-                    value={countdownStyle}
-                    onChange={(e) => setCountdownStyle(e.target.value as CountdownStyle)}
-                    className="rounded border border-slate-300 bg-transparent px-1.5 py-1 dark:border-slate-700"
-                  >
-                    {COUNTDOWN_STYLES.map((st) => (
-                      <option key={st} value={st}>
-                        {t.liveCountdownStyles[st]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div
-                  draggable={canControlLive}
-                  onDragStart={(e) => {
-                    if (!canControlLive) return;
-                    e.dataTransfer.setData(
-                      LIBRARY_DRAG_MIME,
-                      JSON.stringify(buildCurrentCountdownItem()),
-                    );
-                    e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-dashed border-sky-500/50 bg-sky-500/5 px-2.5 py-2 text-xs cursor-grab active:cursor-grabbing"
-                >
-                  <span className="font-medium tabular-nums">
-                    ⏱{' '}
-                    {formatCountdownSeconds(countdownMinutes * 60, countdownFormat)}
-                    {countdownLabel.trim() ? ` · ${countdownLabel.trim()}` : ''}
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {t.liveCountdownDragHint}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreviewItem(buildCurrentCountdownItem());
-                      setPreviewSlideIndex(0);
-                    }}
-                    className="rounded border border-slate-300 px-2 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    {t.livePreviewTitle}
-                  </button>
-                  {canControlLive && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          sendCommand({
-                            action: 'go_live',
-                            item: buildCurrentCountdownItem(),
-                            slideIndex: 0,
-                          })
-                        }
-                        className="rounded bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
-                      >
-                        {t.liveCountdownLaunchLive}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void appendItemToSelectedSchedule(buildCurrentCountdownItem())
-                        }
-                        className="rounded border border-slate-300 px-2 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                      >
-                        +
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         </aside>
 
@@ -2720,6 +2569,102 @@ export function LiveControlPanel({
                 {t.slideNext} ({formatKeyBadge(shortcuts.next)})
               </button>
             </div>
+
+            {canControlLive &&
+              (liveState?.itemKind === 'countdown' || liveState?.countdown?.active) && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs">
+                  <span className="font-semibold text-amber-800 tabular-nums dark:text-amber-300">
+                    ⏱{' '}
+                    {liveState?.countdown?.active
+                      ? liveCountdown.formatted
+                      : formatCountdownSeconds(
+                          liveState?.countdown?.durationSeconds ?? countdownMinutes * 60,
+                          liveState?.countdown?.format ?? countdownFormat,
+                        )}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {liveState?.countdown?.active ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'set_countdown',
+                              countdown: {
+                                command: liveState.countdown?.running ? 'pause' : 'resume',
+                              },
+                            })
+                          }
+                          className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                        >
+                          {liveState.countdown.running
+                            ? t.liveCountdownPause
+                            : t.liveCountdownResume}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'set_countdown',
+                              countdown: {
+                                command: 'start',
+                                durationSeconds:
+                                  liveState.countdown?.durationSeconds ?? countdownMinutes * 60,
+                                label: liveState.countdown?.label ?? '',
+                                showOnMain: liveState.countdown?.showOnMain ?? true,
+                                showOnStage: liveState.countdown?.showOnStage ?? true,
+                                position: liveState.countdown?.position ?? countdownPosition,
+                                size: liveState.countdown?.size ?? countdownSize,
+                                format: liveState.countdown?.format ?? countdownFormat,
+                                style: liveState.countdown?.style ?? countdownStyle,
+                              },
+                            })
+                          }
+                          className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                        >
+                          {t.liveCountdownReset}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendCommand({
+                              action: 'set_countdown',
+                              countdown: { command: 'stop' },
+                            })
+                          }
+                          className="rounded border border-red-400/60 bg-white px-2 py-0.5 font-medium text-red-700 hover:bg-red-500/10 dark:bg-slate-900 dark:text-red-300"
+                        >
+                          {t.liveCountdownStop}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendCommand({
+                            action: 'set_countdown',
+                            countdown: {
+                              command: 'start',
+                              durationSeconds:
+                                liveState?.countdown?.durationSeconds ?? countdownMinutes * 60,
+                              label: liveState?.countdown?.label ?? countdownLabel.trim(),
+                              showOnMain: liveState?.countdown?.showOnMain ?? countdownShowOnMain,
+                              showOnStage: liveState?.countdown?.showOnStage ?? countdownShowOnStage,
+                              position: liveState?.countdown?.position ?? countdownPosition,
+                              size: liveState?.countdown?.size ?? countdownSize,
+                              format: liveState?.countdown?.format ?? countdownFormat,
+                              style: liveState?.countdown?.style ?? countdownStyle,
+                            },
+                          })
+                        }
+                        className="rounded bg-emerald-600 px-2.5 py-0.5 font-semibold text-white hover:bg-emerald-500"
+                      >
+                        {t.liveCountdownStart}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
           </div>
 
           {/* Live 16:9 canvas at bottom (Quelea-style) */}
@@ -2861,7 +2806,7 @@ export function LiveControlPanel({
                         )}
                       </div>
                     </>
-                  ) : liveState?.itemKind === 'countdown' && liveCountdown.active ? null : (
+                  ) : liveState?.itemKind === 'countdown' ? null : (
                     <>
                       <div className="flex min-h-[1rem] items-center justify-between text-[11px] opacity-75">
                         <span>{currentLiveSlide?.sectionLabel ?? ''}</span>
@@ -3336,6 +3281,27 @@ export function LiveControlPanel({
                     ))}
                   </select>
                 </label>
+              </div>
+
+              <div
+                draggable={canControlLive}
+                onDragStart={(e) => {
+                  if (!canControlLive) return;
+                  e.dataTransfer.setData(
+                    LIBRARY_DRAG_MIME,
+                    JSON.stringify(buildCurrentCountdownItem()),
+                  );
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-sky-500/50 bg-sky-500/5 px-3 py-2 text-xs cursor-grab active:cursor-grabbing"
+              >
+                <span className="font-medium tabular-nums">
+                  ⏱ {formatCountdownSeconds(countdownMinutes * 60, countdownFormat)}
+                  {countdownLabel.trim() ? ` · ${countdownLabel.trim()}` : ''}
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t.liveCountdownDragHint}
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
